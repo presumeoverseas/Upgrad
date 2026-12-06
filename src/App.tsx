@@ -22,7 +22,6 @@ import {
   VisaProcessView,
   PreDepartureView,
   FinanceView,
-  HRView,
 } from './views/WorkflowStageViews';
 import { RegisterStudentModal } from './components/modals/RegisterStudentModal';
 
@@ -66,7 +65,6 @@ const AppContent: React.FC = () => {
           {currentRoute === 'communication' && <CommunicationView />}
           {currentRoute === 'reports' && <ReportsView />}
           {currentRoute === 'finance' && <FinanceView />}
-          {currentRoute === 'hr' && <HRView />}
           {currentRoute === 'settings' && <SettingsView />}
         </main>
       </div>

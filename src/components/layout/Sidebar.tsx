@@ -83,7 +83,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRegisterModal }) => {
     { id: 'communication', label: 'Communications', icon: MessageSquare },
     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
     { id: 'finance', label: 'Finance & Payments', icon: CreditCard },
-    { id: 'hr', label: 'HR (Employees)', icon: Users },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
