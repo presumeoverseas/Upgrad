@@ -3,6 +3,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import {
   CRM_DATA_DIR,
@@ -468,9 +469,35 @@ app.patch('/api/crm/tasks/:id/toggle', (req, res) => {
   }
 });
 
-const port = Number(process.env.CRM_API_PORT || 5175);
-app.listen(port, () => {
-  console.log(`✅ upGrad Monitoring Backend listening on http://127.0.0.1:${port}`);
+app.get('/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+// Serve built Vite SPA in production when dist/ exists
+const __crmFilename = fileURLToPath(import.meta.url);
+const __crmDirname = path.dirname(__crmFilename);
+const distDir = path.resolve(__crmDirname, '../../dist');
+const distIndexHtml = path.join(distDir, 'index.html');
+
+if (fs.existsSync(distIndexHtml)) {
+  app.use(express.static(distDir));
+  app.use((req, res, next) => {
+    if (
+      (req.method !== 'GET' && req.method !== 'HEAD') ||
+      req.path.startsWith('/api/') ||
+      req.path === '/api' ||
+      req.path.startsWith('/crm-api/') ||
+      req.path === '/crm-api'
+    ) {
+      return next();
+    }
+    return res.sendFile(distIndexHtml);
+  });
+}
+
+const port = Number(process.env.CRM_API_PORT || process.env.PORT || 5175);
+app.listen(port, '0.0.0.0', () => {
+  console.log(`✅ upGrad Monitoring Backend listening on http://0.0.0.0:${port}`);
   console.log(`📁 upGrad profiles dir : ${CRM_STUDENT_PROFILE_DIR}`);
   console.log(`📁 Presume shared dir  : ${PRESUME_DATA_DIR}`);
   console.log(`📁 Shared system DBs   : ${CRM_SYSTEM_DB_DIR}`);
