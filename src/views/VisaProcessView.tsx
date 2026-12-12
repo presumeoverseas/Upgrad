@@ -21,6 +21,7 @@ import {
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { VisaProcessData, VisaChecklistItem, Student } from '../types/crm';
 import { StageWorkflowNav } from '../components/workflow/StageWorkflowNav';
+import { FIELD_LIMITS, sanitizeCurrencyAmountInput, sanitizeReferenceCodeInput, sanitizeTextInput } from '../utils/fieldValidation';
 
 export const VisaProcessView: React.FC = () => {
   const {
@@ -260,8 +261,9 @@ export const VisaProcessView: React.FC = () => {
               </label>
               <textarea
                 rows={2}
+                maxLength={FIELD_LIMITS.TEXTAREA}
                 value={interviewNotes}
-                onChange={(e) => setInterviewNotes(e.target.value)}
+                onChange={(e) => setInterviewNotes(sanitizeTextInput(e.target.value, FIELD_LIMITS.TEXTAREA))}
                 placeholder="Candidate interview preparation, post-study intentions, funding explanations..."
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
               />
@@ -320,8 +322,9 @@ export const VisaProcessView: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">Appointment Date</label>
                 <input
                   type="text"
+                  maxLength={FIELD_LIMITS.DATE_SHORT}
                   value={appointmentDate}
-                  onChange={(e) => setAppointmentDate(e.target.value)}
+                  onChange={(e) => setAppointmentDate(sanitizeTextInput(e.target.value, FIELD_LIMITS.DATE_SHORT))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>
@@ -329,8 +332,9 @@ export const VisaProcessView: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">Slot Time</label>
                 <input
                   type="text"
+                  maxLength={FIELD_LIMITS.TIME_SHORT}
                   value={appointmentTime}
-                  onChange={(e) => setAppointmentTime(e.target.value)}
+                  onChange={(e) => setAppointmentTime(sanitizeTextInput(e.target.value, FIELD_LIMITS.TIME_SHORT))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>
@@ -341,8 +345,9 @@ export const VisaProcessView: React.FC = () => {
               <label className="block font-bold text-slate-700 mb-1">VFS File Tracking Number</label>
               <input
                 type="text"
+                maxLength={FIELD_LIMITS.REF_CODE}
                 value={trackingNumber}
-                onChange={(e) => setTrackingNumber(e.target.value)}
+                onChange={(e) => setTrackingNumber(sanitizeReferenceCodeInput(e.target.value, FIELD_LIMITS.REF_CODE))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-xs focus:outline-none focus:border-[#087cf5]"
               />
             </div>
@@ -352,8 +357,9 @@ export const VisaProcessView: React.FC = () => {
               <label className="block font-bold text-slate-700 mb-1">Solvency Demonstrated</label>
               <input
                 type="text"
+                maxLength={40}
                 value={solvency}
-                onChange={(e) => setSolvency(e.target.value)}
+                onChange={(e) => setSolvency(sanitizeCurrencyAmountInput(e.target.value, 40))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
               />
             </div>

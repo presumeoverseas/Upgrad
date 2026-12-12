@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -21,6 +21,8 @@ import {
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { OfferLetterItem, Student } from '../types/crm';
 import { StageWorkflowNav } from '../components/workflow/StageWorkflowNav';
+import { StageStudentDirectory } from '../components/workflow/StageStudentDirectory';
+import { FIELD_LIMITS, sanitizeCurrencyAmountInput, sanitizeTextInput } from '../utils/fieldValidation';
 
 export const OfferLettersView: React.FC = () => {
   const {
@@ -33,6 +35,8 @@ export const OfferLettersView: React.FC = () => {
     confirmFinalUniversity,
     advanceToStage,
     navigate,
+    routeViewMode,
+    setRouteViewMode,
   } = useUpGradWorkflow();
 
   const student: Student = selectedStudent || students[0];
@@ -53,50 +57,38 @@ export const OfferLettersView: React.FC = () => {
   const [conditions, setConditions] = useState('');
   const [scholarshipGrant, setScholarshipGrant] = useState('€2,000 Dean Waiver');
 
+  useEffect(() => {
+    if (student) {
+      setSelectedOfferId('');
+      setCourse(student.courseInterest || '');
+      setCountry(student.countryInterest || 'Italy 🇮🇹');
+      setIntake(student.intake || 'Sept 2026');
+    }
+  }, [student?.id]);
+
+  if (routeViewMode === 'list') {
+    return (
+      <StageStudentDirectory
+        stageNumber={6}
+        stageId="offer-letters"
+        title="Official Offer Letters Received"
+        subtitle="Select any student below to record admission offers, verify deposit terms, and confirm their Final University"
+        icon={Award}
+        iconColor="text-emerald-600"
+        iconBg="bg-emerald-50"
+        onSelectStudent={(st) => {
+          setSelectedStudent(st);
+          setRouteViewMode('profile');
+        }}
+      />
+    );
+  }
+
   if (!student) {
     return <div className="p-8 text-center text-slate-500">No applicant selected.</div>;
   }
 
-  // Fallback default offers for realistic immediate interaction if none recorded
-  const offers: OfferLetterItem[] =
-    student.offerLetters && student.offerLetters.length > 0
-      ? student.offerLetters
-      : [
-          {
-            id: 'off-bologna',
-            universityName: student.countryInterest.includes('UK')
-              ? 'Liverpool John Moores University'
-              : student.countryInterest.includes('Germany')
-                ? 'IU International University of Applied Sciences'
-                : 'University of Bologna',
-            course: student.courseInterest || 'MSc Advanced Engineering',
-            country: student.countryInterest || 'Italy 🇮🇹',
-            intake: student.intake || 'Sept 2026',
-            type: 'Conditional',
-            status: 'Received',
-            conditions: 'Provide final degree transcripts and valid IELTS score card by 30 June 2026',
-            issuedDate: '10 Oct 2025',
-            deadline: '30 Nov 2026',
-            depositAmount: '€150',
-            depositPaid: false,
-            scholarshipAwarded: 'Eligible for 100% Regional DSU Waiver',
-          },
-          {
-            id: 'off-padova',
-            universityName: 'University of Padova',
-            course: 'MSc Computer Science & Data Analytics',
-            country: 'Italy 🇮🇹',
-            intake: 'Sept 2026',
-            type: 'Unconditional',
-            status: 'Received',
-            conditions: 'Direct Admission via upGrad Partner Articulation',
-            issuedDate: '01 Oct 2025',
-            deadline: '15 Dec 2026',
-            depositAmount: '€150',
-            depositPaid: false,
-            scholarshipAwarded: 'Padova Excellence Merit Grant (€8,000/yr)',
-          },
-        ];
+  const offers: OfferLetterItem[] = student.offerLetters || [];
 
   const activeOffer = offers.find((o) => o.id === selectedOfferId) || offers[0];
 
@@ -268,6 +260,52 @@ export const OfferLettersView: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto mt-2">
+              {offers.length === 0 ? (
+                <div className="p-8 text-center space-y-3">
+                  <Award className="w-10 h-10 text-emerald-300 mx-auto" />
+                  <div>
+                    <p className="text-xs font-bold text-slate-800">
+                      No offer letters recorded yet for {student.name}.
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Add an offer letter manually or record one directly from an active application.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddModal(true)}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Record Offer Letter</span>
+                    </button>
+                    {student.applications?.slice(0, 2).map((app) => (
+                      <button
+                        key={app.id}
+                        type="button"
+                        onClick={() =>
+                          addOfferLetter(student.id, {
+                            universityId: app.universityId,
+                            universityName: app.universityName,
+                            course: app.course,
+                            country: app.country,
+                            intake: student.intake || 'Sept 2026',
+                            type: 'Unconditional',
+                            status: 'Received',
+                            deadline: app.deadline || '15 Dec 2026',
+                            depositAmount: '€150',
+                            scholarshipAwarded: 'Eligible for DSU Regional Grant',
+                          })
+                        }
+                        className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
+                      >
+                        + Offer from {app.universityName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 text-[10.5px] font-extrabold text-slate-400 uppercase tracking-wider">
@@ -377,6 +415,7 @@ export const OfferLettersView: React.FC = () => {
                   })}
                 </tbody>
               </table>
+              )}
             </div>
           </div>
 
@@ -538,9 +577,10 @@ export const OfferLettersView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  maxLength={FIELD_LIMITS.UNIVERSITY}
                   placeholder="e.g. University of Padova / IU Germany"
                   value={uniName}
-                  onChange={(e) => setUniName(e.target.value)}
+                  onChange={(e) => setUniName(sanitizeTextInput(e.target.value, FIELD_LIMITS.UNIVERSITY))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>
@@ -551,8 +591,9 @@ export const OfferLettersView: React.FC = () => {
                   <input
                     type="text"
                     required
+                    maxLength={FIELD_LIMITS.COURSE}
                     value={course}
-                    onChange={(e) => setCourse(e.target.value)}
+                    onChange={(e) => setCourse(sanitizeTextInput(e.target.value, FIELD_LIMITS.COURSE))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                   />
                 </div>
@@ -574,8 +615,9 @@ export const OfferLettersView: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">Response Deadline</label>
                   <input
                     type="text"
+                    maxLength={FIELD_LIMITS.DATE_SHORT}
                     value={deadline}
-                    onChange={(e) => setDeadline(e.target.value)}
+                    onChange={(e) => setDeadline(sanitizeTextInput(e.target.value, FIELD_LIMITS.DATE_SHORT))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                   />
                 </div>
@@ -583,8 +625,9 @@ export const OfferLettersView: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">Seat Deposit Required</label>
                   <input
                     type="text"
+                    maxLength={FIELD_LIMITS.CURRENCY_AMOUNT}
                     value={depositAmount}
-                    onChange={(e) => setDepositAmount(e.target.value)}
+                    onChange={(e) => setDepositAmount(sanitizeCurrencyAmountInput(e.target.value, FIELD_LIMITS.CURRENCY_AMOUNT))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                   />
                 </div>
@@ -594,9 +637,10 @@ export const OfferLettersView: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">Scholarship / Merit Grant Note</label>
                 <input
                   type="text"
+                  maxLength={FIELD_LIMITS.COURSE}
                   placeholder="e.g. 100% Regional DSU Tuition Waiver or €2,000 Dean Grant"
                   value={scholarshipGrant}
-                  onChange={(e) => setScholarshipGrant(e.target.value)}
+                  onChange={(e) => setScholarshipGrant(sanitizeTextInput(e.target.value, FIELD_LIMITS.COURSE))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>
@@ -606,9 +650,10 @@ export const OfferLettersView: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">Conditions to Fulfill</label>
                   <textarea
                     rows={2}
+                    maxLength={FIELD_LIMITS.TEXTAREA}
                     placeholder="Specify conditions (e.g. Minimum 65% in final year, IELTS 6.5 TRF)..."
                     value={conditions}
-                    onChange={(e) => setConditions(e.target.value)}
+                    onChange={(e) => setConditions(sanitizeTextInput(e.target.value, FIELD_LIMITS.TEXTAREA))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                   />
                 </div>

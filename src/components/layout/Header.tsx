@@ -216,10 +216,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              maxLength={80}
               placeholder="Search by Name, Mobile, Student ID..."
               value={searchQuery}
               onChange={(e) => {
-                setSearchQuery(e.target.value);
+                setSearchQuery(e.target.value.slice(0, 80));
                 setShowSearchResults(true);
               }}
               onFocus={() => setShowSearchResults(true)}
@@ -290,15 +291,15 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
           )}
         </div>
 
-        {/* Right Controls: WhatsApp, Notifications, Calendar, Register, Profile */}
+        {/* Right Controls: Add Student (disabled), WhatsApp, Notifications, Calendar, Profile */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          {/* Quick Add Student Button */}
           <button
-            onClick={onOpenRegisterModal}
-            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#087cf5] hover:bg-[#006ee6] text-white text-[11.5px] font-semibold shadow-xs transition-colors cursor-pointer"
+            type="button"
+            disabled
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087cf5]/40 text-white/80 text-[11.5px] font-semibold cursor-not-allowed"
           >
-            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>New Lead</span>
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add New Student</span>
           </button>
 
           {/* Quick WhatsApp Support Center */}
@@ -543,12 +544,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
                   <button
                     onClick={() => {
                       setShowProfileMenu(false);
-                      resetDemoData();
+                      void resetDemoData();
                     }}
                     className="w-full px-3.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Reset Demo Data</span>
+                    <span>Sync from CRMDATA Disk</span>
                   </button>
                 </div>
 

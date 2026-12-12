@@ -27,6 +27,7 @@ import {
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { PreDepartureData, Student } from '../types/crm';
 import { StageWorkflowNav } from '../components/workflow/StageWorkflowNav';
+import { FIELD_LIMITS, sanitizePhoneInput } from '../utils/fieldValidation';
 
 export const PreDepartureView: React.FC = () => {
   const {
@@ -381,9 +382,11 @@ export const PreDepartureView: React.FC = () => {
             <div>
               <label className="block font-bold text-slate-700 mb-1">European eSIM / Contact</label>
               <input
-                type="text"
+                type="tel"
+                inputMode="tel"
+                maxLength={FIELD_LIMITS.PHONE}
                 value={simNumber}
-                onChange={(e) => setSimNumber(e.target.value)}
+                onChange={(e) => setSimNumber(sanitizePhoneInput(e.target.value, FIELD_LIMITS.PHONE))}
                 placeholder="+39 331..."
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
               />

@@ -2,13 +2,23 @@ import React, { useState } from 'react';
 import {
   X,
   UserPlus,
-  GraduationCap,
-  Sparkles,
   ArrowRight,
-  ShieldCheck,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../../context/UpGradWorkflowContext';
 import { Student } from '../../types/crm';
+import {
+  FIELD_LIMITS,
+  sanitizeAlphaInput,
+  sanitizeDecimalInput,
+  sanitizePhoneInput,
+  sanitizeTextInput,
+  validateEmailAddress,
+  validateNameField,
+  validateNumericRange,
+  validatePhoneNumber,
+} from '../../utils/fieldValidation';
 
 interface RegisterStudentModalProps {
   isOpen: boolean;
@@ -25,37 +35,82 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [countryInterest, setCountryInterest] = useState('Germany');
-  const [courseInterest, setCourseInterest] = useState('MSc Data Science & AI');
+  const [courseInterest, setCourseInterest] = useState('');
   const [intake, setIntake] = useState('Sept 2026');
-  const [budget, setBudget] = useState('€ 10,000 – 15,000');
+  const [budget, setBudget] = useState('');
   const [leadSource, setLeadSource] = useState<Student['leadSource']>('upGrad Channel');
-  const [graduationDegree, setGraduationDegree] = useState('B.Tech in Computer Science');
-  const [graduationScore, setGraduationScore] = useState('7.8 CGPA');
-  const [overallBand, setOverallBand] = useState('7.0');
+  const [graduationDegree, setGraduationDegree] = useState('');
+  const [graduationScore, setGraduationScore] = useState('');
+  const [overallBand, setOverallBand] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    setError(null);
 
-    const newStudent = registerStudent({
-      name: name.trim(),
-      email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '.')}@gmail.com`,
-      mobile: mobile.trim() || '+91 98765 00000',
-      countryInterest,
-      courseInterest,
-      intake,
-      budget,
-      leadSource,
-      graduationDegree,
-      graduationScore,
-      overallBand,
-      avatar: '/avatars/priya.png',
-    });
+    const nameErr = validateNameField(name, 'Candidate full name');
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
+    const phoneErr = validatePhoneNumber(mobile);
+    if (phoneErr) {
+      setError(phoneErr);
+      return;
+    }
+    const emailErr = validateEmailAddress(email, false);
+    if (emailErr) {
+      setError(emailErr);
+      return;
+    }
+    const scoreErr = validateNumericRange(graduationScore, 'Graduation CGPA / %', 0, 100);
+    if (scoreErr) {
+      setError(scoreErr);
+      return;
+    }
+    const bandErr = validateNumericRange(overallBand, 'IELTS / Language Band', 0, 9);
+    if (bandErr) {
+      setError(bandErr);
+      return;
+    }
 
-    onClose();
-    navigate('students', newStudent.id);
+    setIsSubmitting(true);
+    try {
+      const newStudent = await registerStudent({
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        mobile: mobile.trim(),
+        countryInterest,
+        courseInterest: courseInterest.trim(),
+        intake: intake.trim(),
+        budget: budget.trim(),
+        leadSource,
+        graduationDegree: graduationDegree.trim(),
+        graduationScore: graduationScore.trim(),
+        overallBand: overallBand.trim(),
+        testType: overallBand.trim() ? 'IELTS' : 'Pending',
+        testStatus: overallBand.trim() ? 'Valid' : 'Pending',
+        avatar: '/avatars/rahul.png',
+      });
+
+      setName('');
+      setEmail('');
+      setMobile('');
+      setCourseInterest('');
+      setBudget('');
+      setGraduationDegree('');
+      setGraduationScore('');
+      setOverallBand('');
+      onClose();
+      navigate('students', newStudent.id);
+    } catch (err: any) {
+      setError(err?.message || 'Could not save student profile to disk.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -71,44 +126,55 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
                 Register New Student
               </h3>
               <p className="text-xs text-slate-500">
-                Step 1 in the upGrad Unified Study Abroad Pipeline
+                Saves lead &amp; creates SQLite profile folder on disk
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
+            disabled={isSubmitting}
             className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center"
           >
             <X className="w-4 h-4 text-slate-500" />
           </button>
         </div>
 
+        {error && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="font-bold text-slate-700 block mb-1">
-                Candidate Full Name *
+                Candidate Full Name * <span className="font-normal text-slate-400">(letters only)</span>
               </label>
               <input
                 type="text"
                 required
+                maxLength={FIELD_LIMITS.NAME}
                 placeholder="e.g. Vikram Malhotra"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => setName(sanitizeAlphaInput(e.target.value, FIELD_LIMITS.NAME))}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none"
               />
             </div>
 
             <div>
               <label className="font-bold text-slate-700 block mb-1">
-                Mobile Number *
+                Mobile Number * <span className="font-normal text-slate-400">(10–15 digits)</span>
               </label>
               <input
-                type="text"
+                type="tel"
+                inputMode="tel"
                 required
+                maxLength={FIELD_LIMITS.PHONE}
                 placeholder="+91 98765 43210"
                 value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
+                onChange={(e) => setMobile(sanitizePhoneInput(e.target.value, FIELD_LIMITS.PHONE))}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none"
               />
             </div>
@@ -119,9 +185,10 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
               </label>
               <input
                 type="email"
+                maxLength={FIELD_LIMITS.EMAIL}
                 placeholder="vikram@example.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => setEmail(sanitizeTextInput(e.target.value, FIELD_LIMITS.EMAIL))}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none"
               />
             </div>
@@ -132,13 +199,14 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
               </label>
               <select
                 value={leadSource}
-                onChange={(e) => setLeadSource(e.target.value as any)}
+                onChange={(e) => setLeadSource(e.target.value as Student['leadSource'])}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none bg-white"
               >
                 <option value="upGrad Channel">upGrad Channel Partner</option>
                 <option value="Google Ads">Google Ads Campaign</option>
                 <option value="Website">Direct Website Form</option>
                 <option value="Instagram">Instagram Meta Lead</option>
+                <option value="Justdial">Justdial</option>
                 <option value="Referral">Student Referral</option>
               </select>
             </div>
@@ -152,10 +220,11 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
                 onChange={(e) => setCountryInterest(e.target.value)}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none bg-white"
               >
-                <option value="Germany">Germany 🇩🇪</option>
-                <option value="Italy">Italy 🇮🇹</option>
-                <option value="United Kingdom">United Kingdom 🇬🇧</option>
-                <option value="Canada">Canada 🇨🇦</option>
+                <option value="Germany">Germany</option>
+                <option value="Italy">Italy</option>
+                <option value="United Kingdom">United Kingdom</option>
+                <option value="Canada">Canada</option>
+                <option value="France">France</option>
               </select>
             </div>
 
@@ -165,35 +234,40 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
               </label>
               <input
                 type="text"
+                maxLength={FIELD_LIMITS.COURSE}
                 placeholder="e.g. MSc Data Science & AI"
                 value={courseInterest}
-                onChange={(e) => setCourseInterest(e.target.value)}
+                onChange={(e) => setCourseInterest(sanitizeTextInput(e.target.value, FIELD_LIMITS.COURSE))}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none"
               />
             </div>
 
             <div>
               <label className="font-bold text-slate-700 block mb-1">
-                Graduation Degree &amp; Score
+                Graduation CGPA / % <span className="font-normal text-slate-400">(0–100)</span>
               </label>
               <input
                 type="text"
-                placeholder="B.Tech (7.8 CGPA)"
+                inputMode="decimal"
+                maxLength={FIELD_LIMITS.SCORE}
+                placeholder="e.g. 7.8 or 82.5"
                 value={graduationScore}
-                onChange={(e) => setGraduationScore(e.target.value)}
+                onChange={(e) => setGraduationScore(sanitizeDecimalInput(e.target.value, FIELD_LIMITS.SCORE))}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none"
               />
             </div>
 
             <div>
               <label className="font-bold text-slate-700 block mb-1">
-                IELTS / Language Band
+                IELTS Band <span className="font-normal text-slate-400">(0–9)</span>
               </label>
               <input
                 type="text"
-                placeholder="Overall Band (e.g. 7.0)"
+                inputMode="decimal"
+                maxLength={FIELD_LIMITS.BAND}
+                placeholder="e.g. 7.0"
                 value={overallBand}
-                onChange={(e) => setOverallBand(e.target.value)}
+                onChange={(e) => setOverallBand(sanitizeDecimalInput(e.target.value, FIELD_LIMITS.BAND))}
                 className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#e21b22]/20 focus:border-[#e21b22] focus:outline-none"
               />
             </div>
@@ -203,16 +277,27 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
             <button
               type="button"
               onClick={onClose}
+              disabled={isSubmitting}
               className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#e21b22] to-rose-600 hover:from-[#c4151b] hover:to-rose-700 text-white font-extrabold shadow-md shadow-red-500/20 flex items-center gap-1.5 cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#e21b22] to-rose-600 hover:from-[#c4151b] hover:to-rose-700 disabled:opacity-60 text-white font-extrabold shadow-md shadow-red-500/20 flex items-center gap-1.5 cursor-pointer"
             >
-              <span>Register &amp; Launch Pipeline</span>
-              <ArrowRight className="w-4 h-4" />
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Saving to SQLite...</span>
+                </>
+              ) : (
+                <>
+                  <span>Register &amp; Save Profile</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </div>
         </form>
@@ -220,4 +305,3 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
     </div>
   );
 };
-

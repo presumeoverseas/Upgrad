@@ -20,6 +20,7 @@ import {
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { PreEnrolmentData, Student } from '../types/crm';
 import { StageWorkflowNav } from '../components/workflow/StageWorkflowNav';
+import { FIELD_LIMITS, sanitizeReferenceCodeInput, sanitizeTextInput } from '../utils/fieldValidation';
 
 export const PreEnrolmentView: React.FC = () => {
   const {
@@ -304,8 +305,9 @@ export const PreEnrolmentView: React.FC = () => {
               <label className="block font-bold text-slate-700 mb-1">Universitaly Reference ID</label>
               <input
                 type="text"
+                maxLength={FIELD_LIMITS.REF_CODE}
                 value={appRef}
-                onChange={(e) => setAppRef(e.target.value)}
+                onChange={(e) => setAppRef(sanitizeReferenceCodeInput(e.target.value, FIELD_LIMITS.REF_CODE))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-xs focus:outline-none focus:border-[#087cf5]"
               />
             </div>
@@ -353,8 +355,9 @@ export const PreEnrolmentView: React.FC = () => {
               <label className="block font-bold text-slate-700 mb-1">Ministerial Notes</label>
               <textarea
                 rows={2}
+                maxLength={FIELD_LIMITS.TEXTAREA}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                onChange={(e) => setNotes(sanitizeTextInput(e.target.value, FIELD_LIMITS.TEXTAREA))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
               />
             </div>

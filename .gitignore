@@ -28,3 +28,10 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Runtime CRM Data and Databases
+CRMDATA/
+CRMDATA_*/
+*.db
+*.sqlite
+

@@ -17,59 +17,41 @@ import {
   BarChart3,
   CreditCard,
   Settings,
-  PlusCircle,
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../../context/UpGradWorkflowContext';
+import { useDocsPortal } from '../../context/DocsPortalContext';
 
 interface SidebarProps {
   onOpenRegisterModal: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ onOpenRegisterModal }) => {
-  const { currentRoute, navigate, students, tasks } = useUpGradWorkflow();
+export const Sidebar: React.FC<SidebarProps> = () => {
+  const { currentRoute, navigate, tasks } = useUpGradWorkflow();
+  const { students } = useDocsPortal();
 
-  const pendingDocsCount = students.filter((s) =>
-    s.documents.some((d) => d.status === 'Pending' || d.status === 'Under Review')
-  ).length;
+  const stageCount = (num: number) =>
+    students.filter((s) => Math.max(1, Number(s.stageNumber) || 1) === num).length;
 
-  const shortlistingCount = students.filter(
-    (s) => s.stage === 'shortlisting' || s.shortlistedUniversities.length > 0
-  ).length;
+  const shortlistingCount = stageCount(2);
+  const approvalCount = stageCount(3);
+  const pendingDocsCount = stageCount(4);
+  const applicationsCount = stageCount(5);
+  const offersCount = stageCount(6);
+  const finalUniCount = stageCount(7);
 
-  const applicationsCount = students.reduce(
-    (acc, s) => acc + (s.applications ? s.applications.length : 0),
-    0
-  );
-
-  const offersCount = students.filter(
-    (s) =>
-      s.stage === 'offer_received' ||
-      (s.offerLetters && s.offerLetters.length > 0) ||
-      (s.applications && s.applications.some((a) => a.currentStep === 6))
-  ).length;
-
-  const finalUniCount = students.filter(
-    (s) => s.stage === 'final_university' || Boolean(s.finalUniversityChoice)
-  ).length;
-
-  const scholarshipCount = students.filter(
-    (s) => Boolean(s.scholarshipInterest) || Boolean(s.scholarshipDossier)
-  ).length;
-
-  const visaCount = students.filter(
-    (s) => s.stage === 'visa_process' || Boolean(s.visaProcessDossier)
-  ).length;
+  const scholarshipCount = stageCount(8);
+  const visaCount = stageCount(11);
 
   const pendingTasksCount = tasks.filter((t) => !t.completed).length;
 
   const mainLifecycleNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'students', label: 'Students', icon: Users, badge: students.length },
-    { id: 'documentation', label: 'Documentation', icon: FileCheck2, badge: pendingDocsCount },
+    { id: 'students', label: 'My Students', icon: Users, badge: students.length },
     { id: 'shortlisting', label: 'University Shortlisting', icon: GraduationCap, badge: shortlistingCount },
-    { id: 'student-approval', label: 'Student Approval', icon: CheckSquare },
+    { id: 'student-approval', label: 'Profile Approval', icon: CheckSquare, badge: approvalCount },
+    { id: 'documentation', label: 'Documentation', icon: FileCheck2, badge: pendingDocsCount },
     { id: 'applications', label: 'Applications', icon: Send, badge: applicationsCount },
-    { id: 'offer-letters', label: 'Offer Letters', icon: Award, badge: offersCount },
+    { id: 'offer-letters', label: 'Offer Letter Received', icon: Award, badge: offersCount },
     { id: 'final-university', label: 'Final University', icon: Building2, badge: finalUniCount },
     { id: 'scholarship', label: 'Scholarship', icon: Sparkles, badge: scholarshipCount },
     { id: 'pre-enrolment', label: 'Pre-Enrolment', icon: Monitor },
@@ -180,16 +162,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRegisterModal }) => {
         </div>
       </div>
 
-      {/* Bottom Profile Footer: Permanently Docked at Bottom */}
+      {/* Bottom Portal Footer */}
       <div className="p-3 border-t border-[#132c4a] bg-[#051426] shrink-0">
-        <button
-          type="button"
-          onClick={onOpenRegisterModal}
-          className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-[#087cf5] hover:bg-[#006ee6] text-white font-bold text-xs shadow-md shadow-blue-950/50 active:scale-[0.98] transition-all cursor-pointer"
-        >
-          <PlusCircle className="w-4 h-4 shrink-0" />
-          <span>New Student</span>
-        </button>
+        <div className="flex items-center gap-2.5 px-2 py-1">
+          <div className="w-7 h-7 rounded-full bg-[#e11d48] text-white flex items-center justify-center text-[11px] font-bold shrink-0">
+            UG
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11.5px] font-semibold text-white truncate leading-tight">
+              upGrad Portal
+            </div>
+            <div className="text-[9.5px] text-slate-400 truncate leading-tight">
+              Documentation &amp; Admissions
+            </div>
+          </div>
+        </div>
       </div>
     </aside>
   );

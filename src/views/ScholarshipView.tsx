@@ -20,6 +20,7 @@ import {
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { ScholarshipData, Student } from '../types/crm';
 import { StageWorkflowNav } from '../components/workflow/StageWorkflowNav';
+import { FIELD_LIMITS, sanitizeCurrencyAmountInput, sanitizeTextInput } from '../utils/fieldValidation';
 
 export const ScholarshipView: React.FC = () => {
   const {
@@ -228,8 +229,9 @@ export const ScholarshipView: React.FC = () => {
               </label>
               <textarea
                 rows={2}
+                maxLength={FIELD_LIMITS.TEXTAREA}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                onChange={(e) => setNotes(sanitizeTextInput(e.target.value, FIELD_LIMITS.TEXTAREA))}
                 placeholder="Notes on MEA apostille, Italian translation, CAF appointment..."
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
               />
@@ -300,8 +302,9 @@ export const ScholarshipView: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">ISEE Score</label>
                 <input
                   type="text"
+                  maxLength={FIELD_LIMITS.CURRENCY_AMOUNT}
                   value={iseeScore}
-                  onChange={(e) => setIseeScore(e.target.value)}
+                  onChange={(e) => setIseeScore(sanitizeCurrencyAmountInput(e.target.value, FIELD_LIMITS.CURRENCY_AMOUNT))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>
@@ -309,8 +312,9 @@ export const ScholarshipView: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">Stipend Amount</label>
                 <input
                   type="text"
+                  maxLength={40}
                   value={grantAmount}
-                  onChange={(e) => setGrantAmount(e.target.value)}
+                  onChange={(e) => setGrantAmount(sanitizeTextInput(e.target.value, 40))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>

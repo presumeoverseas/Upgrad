@@ -24,6 +24,8 @@ import {
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { ApplicationRecord } from '../types/crm';
 import { StageWorkflowNav } from '../components/workflow/StageWorkflowNav';
+import { StageStudentDirectory } from '../components/workflow/StageStudentDirectory';
+import { FIELD_LIMITS, sanitizeCurrencyAmountInput, sanitizeTextInput } from '../utils/fieldValidation';
 
 export const ApplicationsView: React.FC = () => {
   const {
@@ -34,6 +36,8 @@ export const ApplicationsView: React.FC = () => {
     issueOfferLetter,
     updateStudent,
     navigate,
+    routeViewMode,
+    setRouteViewMode,
   } = useUpGradWorkflow();
 
   const student = selectedStudent || students[0];
@@ -50,6 +54,24 @@ export const ApplicationsView: React.FC = () => {
   const [newFee, setNewFee] = useState('€30');
   const [newPortalUrl, setNewPortalUrl] = useState('https://delphi.uniroma2.it');
   const [newNotes, setNewNotes] = useState('');
+
+  if (routeViewMode === 'list') {
+    return (
+      <StageStudentDirectory
+        stageNumber={5}
+        stageId="applications"
+        title="University Applications Submission"
+        subtitle="Select any student below to manage portal submissions, advance application steps, and issue offer letters"
+        icon={Send}
+        iconColor="text-cyan-600"
+        iconBg="bg-cyan-50"
+        onSelectStudent={(st) => {
+          setSelectedStudent(st);
+          setRouteViewMode('profile');
+        }}
+      />
+    );
+  }
 
   if (!student) {
     return <div className="p-8 text-center text-slate-500">No student selected.</div>;
@@ -567,9 +589,10 @@ export const ApplicationsView: React.FC = () => {
                 <input
                   type="text"
                   required
+                  maxLength={FIELD_LIMITS.UNIVERSITY}
                   placeholder="e.g. University of Milan (UniMi) / Sapienza"
                   value={newUniName}
-                  onChange={(e) => setNewUniName(e.target.value)}
+                  onChange={(e) => setNewUniName(sanitizeTextInput(e.target.value, FIELD_LIMITS.UNIVERSITY))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>
@@ -580,9 +603,10 @@ export const ApplicationsView: React.FC = () => {
                   <input
                     type="text"
                     required
+                    maxLength={FIELD_LIMITS.COURSE}
                     placeholder="e.g. MSc Data Science & AI"
                     value={newCourse}
-                    onChange={(e) => setNewCourse(e.target.value)}
+                    onChange={(e) => setNewCourse(sanitizeTextInput(e.target.value, FIELD_LIMITS.COURSE))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                   />
                 </div>
@@ -607,8 +631,9 @@ export const ApplicationsView: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">Deadline Date</label>
                   <input
                     type="text"
+                    maxLength={FIELD_LIMITS.DATE_SHORT}
                     value={newDeadline}
-                    onChange={(e) => setNewDeadline(e.target.value)}
+                    onChange={(e) => setNewDeadline(sanitizeTextInput(e.target.value, FIELD_LIMITS.DATE_SHORT))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                   />
                 </div>
@@ -616,8 +641,9 @@ export const ApplicationsView: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">Application Fee</label>
                   <input
                     type="text"
+                    maxLength={FIELD_LIMITS.CURRENCY_AMOUNT}
                     value={newFee}
-                    onChange={(e) => setNewFee(e.target.value)}
+                    onChange={(e) => setNewFee(sanitizeCurrencyAmountInput(e.target.value, FIELD_LIMITS.CURRENCY_AMOUNT))}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                   />
                 </div>
@@ -627,9 +653,10 @@ export const ApplicationsView: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">Portal URL (Optional)</label>
                 <input
                   type="url"
+                  maxLength={FIELD_LIMITS.URL}
                   placeholder="https://..."
                   value={newPortalUrl}
-                  onChange={(e) => setNewPortalUrl(e.target.value)}
+                  onChange={(e) => setNewPortalUrl(sanitizeTextInput(e.target.value, FIELD_LIMITS.URL))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>
@@ -638,9 +665,10 @@ export const ApplicationsView: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">Special Notes / Requirements</label>
                 <textarea
                   rows={2}
+                  maxLength={FIELD_LIMITS.TEXTAREA}
                   placeholder="Add any specific requirements (IELTS waiver, GRE, apostille needed)..."
                   value={newNotes}
-                  onChange={(e) => setNewNotes(e.target.value)}
+                  onChange={(e) => setNewNotes(sanitizeTextInput(e.target.value, FIELD_LIMITS.TEXTAREA))}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
                 />
               </div>

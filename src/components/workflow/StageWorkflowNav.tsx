@@ -29,7 +29,7 @@ interface StageWorkflowNavProps {
 }
 
 export const STAGES_LIST: { id: string; short: string; label: string; stageKey: PipelineStage }[] = [
-  { id: 'students', short: '01 Profile', label: 'Profile Verification', stageKey: 'enrolled' },
+  { id: 'students', short: '01 My Students', label: 'My Students', stageKey: 'enrolled' },
   { id: 'documentation', short: '02 Docs', label: 'Documentation Verification', stageKey: 'documentation' },
   { id: 'shortlisting', short: '03 Shortlist', label: 'University Shortlisting', stageKey: 'shortlisting' },
   { id: 'student-approval', short: '04 Approval', label: 'Student Approval', stageKey: 'student_approval' },
@@ -59,15 +59,25 @@ export const StageWorkflowNav: React.FC<StageWorkflowNavProps> = ({
   advanceButtonText,
   customAction,
 }) => {
-  const { students, selectedStudent, setSelectedStudent, navigate } = useUpGradWorkflow();
+  const { students, selectedStudent, setSelectedStudent, navigate, setRouteViewMode } = useUpGradWorkflow();
   const student = selectedStudent || students[0];
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden select-none">
       {/* ── Tier 1: Stage Meta & Interlink Navigation Bar ── */}
       <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
-        {/* Left: Breadcrumbs & Stage Badge */}
+        {/* Left: Back to Student List + Breadcrumbs & Stage Badge */}
         <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 font-medium">
+          {stageNumber <= 7 && (
+            <button
+              type="button"
+              onClick={() => setRouteViewMode('list')}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-[#087cf5] text-slate-700 text-xs font-bold transition-all flex items-center gap-1 shadow-2xs cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>All Students</span>
+            </button>
+          )}
           <span className="text-slate-400">Presume Pipeline</span>
           <span className="text-slate-300">/</span>
           <span className="font-extrabold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-800 text-[10.5px] shadow-2xs uppercase tracking-wider whitespace-nowrap shrink-0">

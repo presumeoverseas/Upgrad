@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
+import { StageStudentDirectory } from '../components/workflow/StageStudentDirectory';
 
 export const StudentApprovalView: React.FC = () => {
   const {
@@ -23,6 +24,8 @@ export const StudentApprovalView: React.FC = () => {
     setSelectedStudent,
     recordStudentApproval,
     navigate,
+    routeViewMode,
+    setRouteViewMode,
   } = useUpGradWorkflow();
 
   const student = selectedStudent || students[0];
@@ -50,6 +53,24 @@ export const StudentApprovalView: React.FC = () => {
     }
   }, [student?.id]);
 
+  if (routeViewMode === 'list') {
+    return (
+      <StageStudentDirectory
+        stageNumber={4}
+        stageId="student-approval"
+        title="Student Approval"
+        subtitle="Select any student below to lock approved university choices, record consent notes, and transfer to Applications"
+        icon={UserCheck}
+        iconColor="text-emerald-600"
+        iconBg="bg-emerald-50"
+        onSelectStudent={(st) => {
+          setSelectedStudent(st);
+          setRouteViewMode('profile');
+        }}
+      />
+    );
+  }
+
   if (!student) {
     return <div className="p-8 text-center text-slate-500">No student selected.</div>;
   }
@@ -71,7 +92,7 @@ export const StudentApprovalView: React.FC = () => {
       alert('Please select at least one university choice.');
       return;
     }
-    recordStudentApproval(student.id, selectedUniIds);
+    recordStudentApproval(student.id, selectedUniIds, approvalNotes);
     setShowSuccessModal(true);
   };
 
@@ -84,8 +105,15 @@ export const StudentApprovalView: React.FC = () => {
       {/* ── Breadcrumb & Title ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 font-semibold mb-1">
-            <span>Students</span>
+          <div className="flex items-center gap-2 text-xs text-slate-400 font-semibold mb-1">
+            <button
+              type="button"
+              onClick={() => setRouteViewMode('list')}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-[#087cf5] text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+            >
+              &larr; All Students
+            </button>
+            <span>My Students</span>
             <span>&gt;</span>
             <span>{student.name}</span>
             <span>&gt;</span>
@@ -294,9 +322,10 @@ export const StudentApprovalView: React.FC = () => {
               </label>
               <textarea
                 rows={2}
+                maxLength={500}
                 placeholder="e.g. Student prefers Padova as 1st priority and Rome as 2nd..."
                 value={approvalNotes}
-                onChange={(e) => setApprovalNotes(e.target.value)}
+                onChange={(e) => setApprovalNotes(e.target.value.slice(0, 500))}
                 className="w-full p-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-indigo-400 focus:outline-none"
               />
             </div>

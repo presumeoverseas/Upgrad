@@ -20,6 +20,7 @@ import {
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { DovCimeaData, Student } from '../types/crm';
 import { StageWorkflowNav } from '../components/workflow/StageWorkflowNav';
+import { FIELD_LIMITS, sanitizeReferenceCodeInput, sanitizeTextInput } from '../utils/fieldValidation';
 
 export const DovCimeaView: React.FC = () => {
   const {
@@ -325,8 +326,9 @@ export const DovCimeaView: React.FC = () => {
               <label className="block font-bold text-slate-700 mb-1">CIMEA DiploMe Reference ID</label>
               <input
                 type="text"
+                maxLength={FIELD_LIMITS.REF_CODE}
                 value={diploMeRef}
-                onChange={(e) => setDiploMeRef(e.target.value)}
+                onChange={(e) => setDiploMeRef(sanitizeReferenceCodeInput(e.target.value, FIELD_LIMITS.REF_CODE))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-xs focus:outline-none focus:border-[#087cf5]"
               />
             </div>
@@ -379,8 +381,9 @@ export const DovCimeaView: React.FC = () => {
               <label className="block font-bold text-slate-700 mb-1">Desk Notes</label>
               <textarea
                 rows={2}
+                maxLength={FIELD_LIMITS.TEXTAREA}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                onChange={(e) => setNotes(sanitizeTextInput(e.target.value, FIELD_LIMITS.TEXTAREA))}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#087cf5]"
               />
             </div>

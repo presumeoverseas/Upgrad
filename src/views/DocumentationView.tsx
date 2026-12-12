@@ -30,6 +30,8 @@ import {
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { DocumentItem } from '../types/crm';
+import { StageStudentDirectory } from '../components/workflow/StageStudentDirectory';
+import { FIELD_LIMITS, sanitizeAlphaInput, sanitizeTextInput } from '../utils/fieldValidation';
 
 export const DocumentationView: React.FC = () => {
   const {
@@ -42,6 +44,8 @@ export const DocumentationView: React.FC = () => {
     updateStudent,
     navigate,
     addStudentNote,
+    routeViewMode,
+    setRouteViewMode,
   } = useUpGradWorkflow();
 
   const [activeTab, setActiveTab] = useState<'documents' | 'requirements' | 'notes'>('documents');
@@ -73,21 +77,17 @@ export const DocumentationView: React.FC = () => {
 
   const student = selectedStudent || students[0];
 
-  if (!student) {
-    return <div className="p-8 text-center text-slate-500">No student selected.</div>;
-  }
-
   // Calculate live counts
-  const totalDocs = student.documents?.length || 0;
-  const approvedCount = student.documents?.filter((d) => d.status === 'Approved').length || 0;
-  const receivedCount = student.documents?.filter((d) => ['Received', 'Approved', 'Under Review'].includes(d.status)).length || 0;
-  const pendingVerificationCount = student.documents?.filter((d) => d.status === 'Under Review' || d.status === 'Received').length || 0;
-  const missingCount = student.documents?.filter((d) => d.status === 'Pending' || d.status === 'Re-upload Required').length || 0;
+  const totalDocs = student?.documents?.length || 0;
+  const approvedCount = student?.documents?.filter((d) => d.status === 'Approved').length || 0;
+  const receivedCount = student?.documents?.filter((d) => ['Received', 'Approved', 'Under Review'].includes(d.status)).length || 0;
+  const pendingVerificationCount = student?.documents?.filter((d) => d.status === 'Under Review' || d.status === 'Received').length || 0;
+  const missingCount = student?.documents?.filter((d) => d.status === 'Pending' || d.status === 'Re-upload Required').length || 0;
   const completionPercent = totalDocs > 0 ? Math.round((approvedCount / totalDocs) * 100) : 0;
 
   // Filtered documents list
   const filteredDocuments = useMemo(() => {
-    return (student.documents || []).filter((doc) => {
+    return (student?.documents || []).filter((doc) => {
       // Category filter
       if (categoryFilter !== 'All' && doc.category !== categoryFilter) return false;
 
@@ -104,7 +104,29 @@ export const DocumentationView: React.FC = () => {
 
       return true;
     });
-  }, [student.documents, categoryFilter, statusFilter, searchDocQuery]);
+  }, [student?.documents, categoryFilter, statusFilter, searchDocQuery]);
+
+  if (routeViewMode === 'list') {
+    return (
+      <StageStudentDirectory
+        stageNumber={2}
+        stageId="documentation"
+        title="Documentation Verification"
+        subtitle="Select any student below to audit documents, request missing uploads, and promote to University Shortlisting"
+        icon={FileCheck2}
+        iconColor="text-purple-600"
+        iconBg="bg-purple-50"
+        onSelectStudent={(st) => {
+          setSelectedStudent(st);
+          setRouteViewMode('profile');
+        }}
+      />
+    );
+  }
+
+  if (!student) {
+    return <div className="p-8 text-center text-slate-500">No student selected.</div>;
+  }
 
   // Handle single document approve
   const handleApprove = (doc: DocumentItem) => {
@@ -252,8 +274,15 @@ export const DocumentationView: React.FC = () => {
       {/* ── Top Header & Active Dossier Switcher ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
         <div>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 font-semibold mb-0.5">
-            <span>Home</span>
+          <div className="flex items-center gap-2 text-xs text-slate-400 font-semibold mb-1">
+            <button
+              type="button"
+              onClick={() => setRouteViewMode('list')}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-[#087cf5] text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+            >
+              &larr; All Students
+            </button>
+            <span>My Students</span>
             <span>&gt;</span>
             <span>Documentation Verification</span>
             <span>&gt;</span>
@@ -500,9 +529,10 @@ export const DocumentationView: React.FC = () => {
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
+                      maxLength={FIELD_LIMITS.SEARCH}
                       placeholder="Search document name..."
                       value={searchDocQuery}
-                      onChange={(e) => setSearchDocQuery(e.target.value)}
+                      onChange={(e) => setSearchDocQuery(sanitizeTextInput(e.target.value, FIELD_LIMITS.SEARCH))}
                       className="w-full pl-8 pr-3 py-1 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087cf5]"
                     />
                   </div>
@@ -716,9 +746,10 @@ export const DocumentationView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    maxLength={FIELD_LIMITS.NOTE_SHORT}
                     placeholder="Enter document verification comment or flag..."
                     value={newNote}
-                    onChange={(e) => setNewNote(e.target.value)}
+                    onChange={(e) => setNewNote(sanitizeTextInput(e.target.value, FIELD_LIMITS.NOTE_SHORT))}
                     className="flex-1 p-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087cf5]"
                   />
                   <button
@@ -915,9 +946,10 @@ export const DocumentationView: React.FC = () => {
                   <input
                     type="text"
                     required
+                    maxLength={FIELD_LIMITS.COURSE}
                     placeholder="e.g. Italian Language A2 Certificate"
                     value={uploadForm.customDocName}
-                    onChange={(e) => setUploadForm({ ...uploadForm, customDocName: e.target.value })}
+                    onChange={(e) => setUploadForm({ ...uploadForm, customDocName: sanitizeTextInput(e.target.value, FIELD_LIMITS.COURSE) })}
                     className="w-full p-2 rounded-lg border border-slate-200"
                   />
                 </div>
@@ -941,8 +973,9 @@ export const DocumentationView: React.FC = () => {
                   <label className="font-semibold text-slate-700 block mb-1">Uploading Officer</label>
                   <input
                     type="text"
+                    maxLength={FIELD_LIMITS.NAME}
                     value={uploadForm.uploader}
-                    onChange={(e) => setUploadForm({ ...uploadForm, uploader: e.target.value })}
+                    onChange={(e) => setUploadForm({ ...uploadForm, uploader: sanitizeAlphaInput(e.target.value, FIELD_LIMITS.NAME) })}
                     className="w-full p-2 rounded-lg border border-slate-200"
                   />
                 </div>
@@ -966,9 +999,10 @@ export const DocumentationView: React.FC = () => {
                 <label className="font-semibold text-slate-700 block mb-1">Verification / File Notes</label>
                 <input
                   type="text"
+                  maxLength={FIELD_LIMITS.NOTE_SHORT}
                   placeholder="e.g. Scanned from original marksheet with university stamp"
                   value={uploadForm.notes}
-                  onChange={(e) => setUploadForm({ ...uploadForm, notes: e.target.value })}
+                  onChange={(e) => setUploadForm({ ...uploadForm, notes: sanitizeTextInput(e.target.value, FIELD_LIMITS.NOTE_SHORT) })}
                   className="w-full p-2 rounded-lg border border-slate-200"
                 />
               </div>
@@ -1104,9 +1138,10 @@ export const DocumentationView: React.FC = () => {
 
             <textarea
               rows={3}
+              maxLength={FIELD_LIMITS.TEXTAREA}
               placeholder="Additional explanation for candidate..."
               value={customRejectionText}
-              onChange={(e) => setCustomRejectionText(e.target.value)}
+              onChange={(e) => setCustomRejectionText(sanitizeTextInput(e.target.value, FIELD_LIMITS.TEXTAREA))}
               className="w-full p-2.5 rounded-lg border border-slate-200 text-xs font-medium focus:ring-1 focus:ring-red-400 focus:outline-none"
             />
 

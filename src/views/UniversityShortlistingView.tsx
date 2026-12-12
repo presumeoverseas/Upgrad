@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { UniversityOption } from '../types/crm';
+import { StageStudentDirectory } from '../components/workflow/StageStudentDirectory';
 
 export const UniversityShortlistingView: React.FC = () => {
   const {
@@ -31,6 +32,8 @@ export const UniversityShortlistingView: React.FC = () => {
     toggleUniversityShortlist,
     sendToStudentApproval,
     navigate,
+    routeViewMode,
+    setRouteViewMode,
   } = useUpGradWorkflow();
 
   const student = selectedStudent || students[0];
@@ -42,6 +45,24 @@ export const UniversityShortlistingView: React.FC = () => {
   const [activeUniversity, setActiveUniversity] = useState<UniversityOption>(availableUniversities[0]);
   const [detailTab, setDetailTab] = useState<'overview' | 'courses' | 'requirements' | 'fees'>('overview');
   const [showCompareModal, setShowCompareModal] = useState(false);
+
+  if (routeViewMode === 'list') {
+    return (
+      <StageStudentDirectory
+        stageNumber={3}
+        stageId="shortlisting"
+        title="University Shortlisting"
+        subtitle="Select any student below to compare partner universities, build their shortlist, and send for Student Approval"
+        icon={GraduationCap}
+        iconColor="text-indigo-600"
+        iconBg="bg-indigo-50"
+        onSelectStudent={(st) => {
+          setSelectedStudent(st);
+          setRouteViewMode('profile');
+        }}
+      />
+    );
+  }
 
   if (!student) {
     return <div className="p-8 text-center text-slate-500">No student selected.</div>;
@@ -81,8 +102,15 @@ export const UniversityShortlistingView: React.FC = () => {
       {/* ── Breadcrumb & Title ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-1.5 text-xs text-slate-400 font-semibold mb-1">
-            <span>Students</span>
+          <div className="flex items-center gap-2 text-xs text-slate-400 font-semibold mb-1">
+            <button
+              type="button"
+              onClick={() => setRouteViewMode('list')}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 hover:text-[#087cf5] text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+            >
+              &larr; All Students
+            </button>
+            <span>My Students</span>
             <span>&gt;</span>
             <span>{student.name}</span>
             <span>&gt;</span>
@@ -217,9 +245,10 @@ export const UniversityShortlistingView: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              maxLength={80}
               placeholder="Search by university, degree or course..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => setSearchQuery(e.target.value.slice(0, 80))}
               className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#e21b22]/20"
             />
           </div>

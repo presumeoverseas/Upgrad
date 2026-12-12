@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
 import { Student, DocumentItem, UniversityOption } from '../types/crm';
+import { FIELD_LIMITS, sanitizeTextInput } from '../utils/fieldValidation';
 import {
   BarChart,
   Bar,
@@ -110,7 +111,7 @@ export const DashboardView: React.FC = () => {
     });
   }, [students, activeTab, countryFilter, searchTableQuery]);
 
-  const activeStudent: Student = selectedStudent || filteredStudents[0] || students[0];
+  const activeStudent: Student | undefined = selectedStudent || filteredStudents[0] || students[0];
 
   // Real-time lifecycle stage counts (counsellor step removed from pipeline)
   const lifecycleStageCounts = useMemo(() => {
@@ -327,8 +328,8 @@ export const DashboardView: React.FC = () => {
     },
   ], [lifecycleStageCounts, activeStudent]);
 
-  // Bar Chart Data (Conversion Funnel)
-  const barData = [
+  // Bar Chart Data (Real Conversion Funnel from live students)
+  const barData = useMemo(() => [
     { name: 'Leads', count: stats.totalLeads, fill: '#087cf5' },
     { name: 'Profile Done', count: stats.contacted, fill: '#10b981' },
     { name: 'Enrolled', count: stats.enrolled, fill: '#f43f5e' },
@@ -336,17 +337,63 @@ export const DashboardView: React.FC = () => {
     { name: 'Shortlisted', count: lifecycleStageCounts.shortlisting, fill: '#6366f1' },
     { name: 'Applied', count: stats.inApplication, fill: '#06b6d4' },
     { name: 'Admitted', count: stats.offerReceived, fill: '#10b981' },
-  ];
+  ], [stats, lifecycleStageCounts.shortlisting]);
 
-  // Pie Chart Data (Lead Source Breakdown)
-  const pieData = [
-    { name: 'Google Ads', value: 35, color: '#087cf5' },
-    { name: 'Website', value: 25, color: '#06b6d4' },
-    { name: 'Instagram', value: 15, color: '#f59e0b' },
-    { name: 'Justdial', value: 10, color: '#8b5cf6' },
-    { name: 'Referral', value: 10, color: '#10b981' },
-    { name: 'upGrad Partner', value: 5, color: '#e21b22' },
-  ];
+  // Pie Chart Data (Real Lead Source Breakdown computed from registered students)
+  const pieData = useMemo(() => {
+    if (students.length === 0) return [];
+    const colorMap: Record<string, string> = {
+      'Google Ads': '#087cf5',
+      Website: '#06b6d4',
+      Instagram: '#f59e0b',
+      Justdial: '#8b5cf6',
+      Referral: '#10b981',
+      'upGrad Channel': '#e21b22',
+    };
+    const fallbackColors = ['#087cf5', '#06b6d4', '#f59e0b', '#8b5cf6', '#10b981', '#e21b22', '#64748b'];
+    const counts = new Map<string, number>();
+    for (const s of students) {
+      const src = (s.leadSource || 'Direct').trim();
+      counts.set(src, (counts.get(src) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count], idx) => ({
+        name,
+        count,
+        value: Math.round((count / students.length) * 100),
+        color: colorMap[name] || fallbackColors[idx % fallbackColors.length],
+      }));
+  }, [students]);
+
+  // Destination Country Demand (Real breakdown computed from registered students)
+  const countryDemand = useMemo(() => {
+    if (students.length === 0) return [];
+    const barColors = ['bg-[#087cf5]', 'bg-[#10b981]', 'bg-[#f59e0b]', 'bg-[#8b5cf6]', 'bg-[#06b6d4]'];
+    const counts = new Map<string, number>();
+    for (const s of students) {
+      const country = (s.countryInterest || 'Unspecified').replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim() || 'Unspecified';
+      counts.set(country, (counts.get(country) || 0) + 1);
+    }
+    const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+    const maxCount = sorted[0]?.[1] || 1;
+    return sorted.slice(0, 5).map(([country, count], idx) => ({
+      country,
+      count,
+      percent: Math.round((count / maxCount) * 100),
+      barClass: barColors[idx % barColors.length],
+    }));
+  }, [students]);
+
+  // Distinct countries present in real data for filter dropdown
+  const availableCountries = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of students) {
+      const clean = (s.countryInterest || '').replace(/[\u{1F1E6}-\u{1F1FF}]/gu, '').trim();
+      if (clean) set.add(clean);
+    }
+    return Array.from(set).sort();
+  }, [students]);
 
   // Handle posting a quick note
   const handleAddNote = (e: React.FormEvent) => {
@@ -428,7 +475,9 @@ export const DashboardView: React.FC = () => {
           <div className="min-w-0">
             <div className="text-xl font-black text-slate-900 leading-tight">{stats.totalLeads}</div>
             <div className="text-[11px] font-semibold text-slate-500 truncate">Total Leads</div>
-            <div className="text-[10px] font-bold text-blue-600 truncate">↑ 12% live</div>
+            <div className="text-[10px] font-bold text-blue-600 truncate">
+              {students.filter((s) => s.stage === 'registered').length} newly registered
+            </div>
           </div>
         </div>
 
@@ -443,7 +492,9 @@ export const DashboardView: React.FC = () => {
           <div className="min-w-0">
             <div className="text-xl font-black text-slate-900 leading-tight">{stats.contacted}</div>
             <div className="text-[11px] font-semibold text-slate-500 truncate">Contacted</div>
-            <div className="text-[10px] font-bold text-emerald-600 truncate">↑ 8% rate</div>
+            <div className="text-[10px] font-bold text-emerald-600 truncate">
+              {stats.totalLeads > 0 ? `${Math.round((stats.contacted / stats.totalLeads) * 100)}% active` : '0% active'}
+            </div>
           </div>
         </div>
 
@@ -534,7 +585,9 @@ export const DashboardView: React.FC = () => {
           <div className="min-w-0">
             <div className="text-xl font-black text-emerald-700 leading-tight">{stats.offerReceived}</div>
             <div className="text-[11px] font-semibold text-slate-500 truncate">Offer Received</div>
-            <div className="text-[10px] font-bold text-emerald-600 truncate">Admitted 🎉</div>
+            <div className="text-[10px] font-bold text-emerald-600 truncate">
+              {stats.totalLeads > 0 ? `${Math.round((stats.offerReceived / stats.totalLeads) * 100)}% conversion` : 'No offers yet'}
+            </div>
           </div>
         </div>
       </div>
@@ -627,9 +680,10 @@ export const DashboardView: React.FC = () => {
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
+                      maxLength={FIELD_LIMITS.SEARCH}
                       placeholder="Filter by name, mobile, course..."
                       value={searchTableQuery}
-                      onChange={(e) => setSearchTableQuery(e.target.value)}
+                      onChange={(e) => setSearchTableQuery(sanitizeTextInput(e.target.value, FIELD_LIMITS.SEARCH))}
                       className="w-full pl-8 pr-3 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087cf5] focus:bg-white transition-all"
                     />
                   </div>
@@ -640,10 +694,11 @@ export const DashboardView: React.FC = () => {
                     className="py-1 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#087cf5]"
                   >
                     <option value="all">All Countries</option>
-                    <option value="italy">Italy 🇮🇹</option>
-                    <option value="germany">Germany 🇩🇪</option>
-                    <option value="canada">Canada 🇨🇦</option>
-                    <option value="kingdom">UK 🇬🇧</option>
+                    {availableCountries.map((country) => (
+                      <option key={country} value={country.toLowerCase()}>
+                        {country}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -691,11 +746,20 @@ export const DashboardView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                    {filteredStudents.map((student, idx) => {
+                    {filteredStudents.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-10 px-4 text-center text-slate-400 text-xs">
+                          {students.length === 0
+                            ? 'No student leads registered in CRMDATA yet. Register a new student to create their SQLite profile on disk.'
+                            : 'No students match the selected filter criteria.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredStudents.map((student, idx) => {
                       const isSelected = activeStudent?.id === student.id;
                       const verifiedDocsCount = student.documents?.filter((d) => d.status === 'Approved').length || 0;
-                      const totalDocsCount = student.documents?.length || 1;
-                      const docPercentage = Math.round((verifiedDocsCount / totalDocsCount) * 100);
+                      const totalDocsCount = student.documents?.length || 0;
+                      const docPercentage = totalDocsCount > 0 ? Math.round((verifiedDocsCount / totalDocsCount) * 100) : 0;
 
                       return (
                         <tr
@@ -744,10 +808,10 @@ export const DashboardView: React.FC = () => {
                           {/* Academics & Test */}
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="text-[11.5px] font-bold text-slate-800">
-                              {student.graduationScore}
+                              {student.graduationScore || '—'}
                             </div>
                             <div className="text-[10.5px] text-blue-700 font-semibold">
-                              {student.testType} {student.overallBand}
+                              {student.overallBand ? `${student.testType} ${student.overallBand}` : student.testType || 'Pending'}
                             </div>
                           </td>
 
@@ -797,10 +861,10 @@ export const DashboardView: React.FC = () => {
                           {/* Next Follow-up */}
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="text-[11px] font-bold text-[#087cf5]">
-                              {student.nextFollowUpDate}
+                              {student.nextFollowUpDate || 'Not set'}
                             </div>
                             <div className="text-[10px] text-slate-400">
-                              {student.nextFollowUpTime || 'Morning'}
+                              {student.nextFollowUpTime || '—'}
                             </div>
                           </td>
 
@@ -839,7 +903,8 @@ export const DashboardView: React.FC = () => {
                           </td>
                         </tr>
                       );
-                    })}
+                    })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -911,7 +976,7 @@ export const DashboardView: React.FC = () => {
         </div>
 
         {/* Right Column: Lead / Student Comprehensive Details Inspector (4 cols ~ 34%) */}
-        {activeStudent && (
+        {activeStudent ? (
           <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 shadow-2xs p-3 space-y-2.5 min-w-0">
             {/* Header with Avatar & Details */}
             <div className="flex items-start justify-between gap-2">
@@ -1025,16 +1090,16 @@ export const DashboardView: React.FC = () => {
                   <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10.5px]">
                     <div>
                       <span className="text-slate-400 text-[9px] block">Destination</span>
-                      <span className="font-bold text-slate-900">{activeStudent.countryInterest}</span>
+                      <span className="font-bold text-slate-900">{activeStudent.countryInterest || 'Not specified'}</span>
                     </div>
                     <div>
                       <span className="text-slate-400 text-[9px] block">Intake / Budget</span>
-                      <span className="font-bold text-slate-900 truncate block">{activeStudent.intake} &bull; {activeStudent.budget}</span>
+                      <span className="font-bold text-slate-900 truncate block">{activeStudent.intake || '—'} &bull; {activeStudent.budget || '—'}</span>
                     </div>
                     <div className="col-span-2">
                       <span className="text-slate-400 text-[9px] block">Program</span>
                       <span className="font-bold text-slate-900 truncate block" title={activeStudent.courseInterest}>
-                        {activeStudent.courseInterest}
+                        {activeStudent.courseInterest || 'Not specified'}
                       </span>
                     </div>
                   </div>
@@ -1043,11 +1108,13 @@ export const DashboardView: React.FC = () => {
                   <div className="pt-1.5 border-t border-slate-200/60 grid grid-cols-2 gap-1.5 text-center">
                     <div className="py-1 px-1.5 rounded-lg bg-blue-50/70 border border-blue-100 flex items-center justify-between">
                       <span className="text-[9.5px] text-slate-500">Graduation</span>
-                      <span className="font-extrabold text-blue-700 text-[10.5px]">{activeStudent.graduationScore}</span>
+                      <span className="font-extrabold text-blue-700 text-[10.5px]">{activeStudent.graduationScore || '—'}</span>
                     </div>
                     <div className="py-1 px-1.5 rounded-lg bg-emerald-50/70 border border-emerald-100 flex items-center justify-between">
-                      <span className="text-[9.5px] text-slate-500">{activeStudent.testType}</span>
-                      <span className="font-extrabold text-emerald-700 text-[10.5px]">{activeStudent.overallBand} Band</span>
+                      <span className="text-[9.5px] text-slate-500">{activeStudent.testType || 'Test'}</span>
+                      <span className="font-extrabold text-emerald-700 text-[10.5px]">
+                        {activeStudent.overallBand ? `${activeStudent.overallBand} Band` : 'Pending'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1094,10 +1161,10 @@ export const DashboardView: React.FC = () => {
                   <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="font-bold text-amber-900 text-[10.5px] truncate">
-                      Follow-up: {activeStudent.nextFollowUpDate} at {activeStudent.nextFollowUpTime || '11:00 AM'}
+                      Follow-up: {activeStudent.nextFollowUpDate || 'Not scheduled'}{activeStudent.nextFollowUpTime ? ` at ${activeStudent.nextFollowUpTime}` : ''}
                     </div>
                     <div className="text-[9.5px] text-amber-800 leading-snug truncate">
-                      {activeStudent.nextFollowUpNote || 'Discuss university application documents and finalize choices.'}
+                      {activeStudent.nextFollowUpNote || 'No follow-up note recorded.'}
                     </div>
                   </div>
                 </div>
@@ -1295,10 +1362,10 @@ export const DashboardView: React.FC = () => {
               <div className="space-y-3 text-xs">
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700">
                   <div className="font-bold text-slate-900 mb-1 text-[11.5px]">Profile Assessment</div>
-                  <p className="leading-relaxed">{activeStudent.counsellingNotes || 'Profile verified. Ready for university documentation and applications.'}</p>
+                  <p className="leading-relaxed">{activeStudent.counsellingNotes || 'No profile assessment notes recorded yet.'}</p>
                   <div className="mt-2 pt-2 border-t border-slate-200 text-[10.5px] text-slate-500 flex justify-between">
-                    <span>Officer: <strong className="text-slate-800">{activeStudent.assignedCounsellor || 'Admissions Team'}</strong></span>
-                    <span>Docs Exec: <strong className="text-slate-800">{activeStudent.assignedDocExecutive || 'Documentation Team'}</strong></span>
+                    <span>Officer: <strong className="text-slate-800">{activeStudent.assignedCounsellor || 'Unassigned'}</strong></span>
+                    <span>Docs Exec: <strong className="text-slate-800">{activeStudent.assignedDocExecutive || 'Unassigned'}</strong></span>
                   </div>
                 </div>
 
@@ -1309,8 +1376,9 @@ export const DashboardView: React.FC = () => {
                   </div>
                   <textarea
                     rows={2}
+                    maxLength={FIELD_LIMITS.NOTE_SHORT}
                     value={newNoteText}
-                    onChange={(e) => setNewNoteText(e.target.value)}
+                    onChange={(e) => setNewNoteText(sanitizeTextInput(e.target.value, FIELD_LIMITS.NOTE_SHORT))}
                     placeholder="Enter interaction note or next action..."
                     className="w-full p-2 text-xs rounded-lg border border-slate-200 bg-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087cf5]"
                   />
@@ -1402,6 +1470,14 @@ export const DashboardView: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
+        ) : (
+          <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200 shadow-2xs p-6 text-center space-y-2">
+            <Users className="w-8 h-8 text-slate-300 mx-auto" />
+            <div className="text-xs font-bold text-slate-700">No Student Selected</div>
+            <p className="text-[11px] text-slate-400">
+              Register a new student lead to inspect their SQLite profile, documents, and pipeline progress.
+            </p>
           </div>
         )}
       </div>
@@ -1641,7 +1717,12 @@ export const DashboardView: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                {tasks.slice(0, 4).map((task) => (
+                {tasks.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-slate-100">
+                    No follow-up tasks scheduled yet.
+                  </div>
+                ) : (
+                  tasks.slice(0, 4).map((task) => (
                   <div
                     key={task.id}
                     onClick={() => toggleTask(task.id)}
@@ -1672,7 +1753,8 @@ export const DashboardView: React.FC = () => {
                       {task.tag}
                     </span>
                   </div>
-                ))}
+                ))
+                )}
               </div>
             </div>
 
@@ -1704,13 +1786,23 @@ export const DashboardView: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                {students
-                  .filter((s) => s.stage === 'documentation' || s.documents?.some((d) => d.status === 'Pending' || d.status === 'Under Review'))
-                  .slice(0, 3)
-                  .map((s) => {
+                {(() => {
+                  const reviewQueue = students.filter(
+                    (s) =>
+                      s.stage === 'documentation' ||
+                      s.documents?.some((d) => d.status === 'Pending' || d.status === 'Under Review')
+                  );
+                  if (reviewQueue.length === 0) {
+                    return (
+                      <div className="p-4 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-slate-100">
+                        No documents currently pending review.
+                      </div>
+                    );
+                  }
+                  return reviewQueue.slice(0, 3).map((s) => {
                     const verifiedCount = s.documents?.filter((d) => d.status === 'Approved').length || 0;
-                    const totalDocs = s.documents?.length || 1;
-                    const pct = Math.round((verifiedCount / totalDocs) * 100);
+                    const totalDocs = s.documents?.length || 0;
+                    const pct = totalDocs > 0 ? Math.round((verifiedCount / totalDocs) * 100) : 0;
                     return (
                       <div
                         key={s.id}
@@ -1725,7 +1817,7 @@ export const DashboardView: React.FC = () => {
                             {s.name}
                           </div>
                           <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
-                            {s.courseInterest} &bull; {s.countryInterest}
+                            {s.courseInterest || 'No course'} &bull; {s.countryInterest || 'No country'}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
@@ -1736,7 +1828,8 @@ export const DashboardView: React.FC = () => {
                         </div>
                       </div>
                     );
-                  })}
+                  });
+                })()}
               </div>
             </div>
 
@@ -1778,95 +1871,81 @@ export const DashboardView: React.FC = () => {
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between mb-1">
               <h4 className="text-xs font-bold text-slate-900">Lead Source Channels</h4>
-              <span className="text-[10px] font-semibold text-slate-400">Monthly</span>
+              <span className="text-[10px] font-semibold text-slate-400">Live Breakdown</span>
             </div>
 
-            <div className="flex items-center justify-between h-44">
-              <div className="w-1/2 h-full flex items-center justify-center relative">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={pieData}
-                      innerRadius={32}
-                      outerRadius={52}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                      {pieData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="absolute text-center pointer-events-none">
-                  <span className="text-xs font-black text-slate-900">{stats.totalLeads}</span>
-                  <span className="text-[9px] text-slate-400 block">Total</span>
+            {pieData.length === 0 ? (
+              <div className="h-44 flex items-center justify-center text-xs text-slate-400">
+                No lead source data yet.
+              </div>
+            ) : (
+              <div className="flex items-center justify-between h-44">
+                <div className="w-1/2 h-full flex items-center justify-center relative">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={pieData}
+                        innerRadius={32}
+                        outerRadius={52}
+                        paddingAngle={3}
+                        dataKey="count"
+                      >
+                        {pieData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="absolute text-center pointer-events-none">
+                    <span className="text-xs font-black text-slate-900">{stats.totalLeads}</span>
+                    <span className="text-[9px] text-slate-400 block">Total</span>
+                  </div>
+                </div>
+
+                <div className="w-1/2 space-y-1 text-[11px] text-slate-600 pl-2">
+                  {pieData.map((d) => (
+                    <div key={d.name} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
+                        <span className="truncate">{d.name}</span>
+                      </div>
+                      <span className="font-bold text-slate-800 shrink-0">{d.count} ({d.value}%)</span>
+                    </div>
+                  ))}
                 </div>
               </div>
-
-              <div className="w-1/2 space-y-1 text-[11px] text-slate-600 pl-2">
-                {pieData.map((d) => (
-                  <div key={d.name} className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
-                      <span className="truncate">{d.name}</span>
-                    </div>
-                    <span className="font-bold text-slate-800 shrink-0">{d.value}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Widget 3: Destination Country Demand */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-4 flex flex-col justify-between">
             <div className="flex items-center justify-between mb-3">
               <h4 className="text-xs font-bold text-slate-900">Country Demand</h4>
-              <span className="text-[10px] font-semibold text-slate-400">Top Destinations</span>
+              <span className="text-[10px] font-semibold text-slate-400">Live Destinations</span>
             </div>
 
-            <div className="space-y-2.5 text-xs">
-              <div>
-                <div className="flex justify-between font-semibold text-slate-700 mb-1">
-                  <span>🇮🇹 Italy</span>
-                  <span className="font-bold text-slate-900">16 Leads</span>
-                </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-[#087cf5] h-full rounded-full" style={{ width: '65%' }} />
-                </div>
+            {countryDemand.length === 0 ? (
+              <div className="h-40 flex items-center justify-center text-xs text-slate-400">
+                No destination data yet.
               </div>
-
-              <div>
-                <div className="flex justify-between font-semibold text-slate-700 mb-1">
-                  <span>🇩🇪 Germany</span>
-                  <span className="font-bold text-slate-900">10 Leads</span>
-                </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-[#10b981] h-full rounded-full" style={{ width: '45%' }} />
-                </div>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                {countryDemand.map((item) => (
+                  <div key={item.country}>
+                    <div className="flex justify-between font-semibold text-slate-700 mb-1">
+                      <span>{item.country}</span>
+                      <span className="font-bold text-slate-900">
+                        {item.count} {item.count === 1 ? 'Lead' : 'Leads'}
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                      <div className={`${item.barClass} h-full rounded-full`} style={{ width: `${item.percent}%` }} />
+                    </div>
+                  </div>
+                ))}
               </div>
-
-              <div>
-                <div className="flex justify-between font-semibold text-slate-700 mb-1">
-                  <span>🇨🇦 Canada</span>
-                  <span className="font-bold text-slate-900">8 Leads</span>
-                </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-[#f59e0b] h-full rounded-full" style={{ width: '35%' }} />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between font-semibold text-slate-700 mb-1">
-                  <span>🇬🇧 United Kingdom</span>
-                  <span className="font-bold text-slate-900">6 Leads</span>
-                </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-[#8b5cf6] h-full rounded-full" style={{ width: '25%' }} />
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
