@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
   Building2,
+  CheckCircle2,
   Edit2,
   Inbox,
   Mail,
   Phone,
   Search,
+  Send,
+  Users,
 } from 'lucide-react';
 import {
   DocsStudentRecord,
@@ -16,13 +20,14 @@ import {
 } from '../../services/presumeApi';
 import {
   computeSectionCounts,
+  getApprovalStatus,
+  getOfferLettersStatus,
   isStudentDropped,
   SectionFilterKey,
   SectionHeaderCards,
   StudentDropToggleButton,
 } from '../../components/common/SectionHeaderCards';
 import { useDocsPortal } from '../../context/DocsPortalContext';
-import { useUpGradWorkflow } from '../../context/UpGradWorkflowContext';
 import { usePersistedSelectedStudent, useSessionState } from '../../hooks/useSessionState';
 import { StudentAvatar } from '../../components/common/StudentAvatar';
 import {
@@ -76,11 +81,30 @@ function classifyStudentPaymentOrDrop(
   return 'pending';
 }
 
+type EnrolledCardFilter = 'all' | 'shortlisting_approved' | 'application_start' | 'offer_received';
+
+function isEnrolledShortlistingApproved(st: DocsStudentRecord): boolean {
+  return getApprovalStatus(st) === 'done';
+}
+
+function isEnrolledApplicationStarted(st: DocsStudentRecord): boolean {
+  if (isStudentDropped(st)) return false;
+  return (
+    st.stageNumber >= 5 ||
+    (st.applications || []).length > 0 ||
+    st.overallStatus === 'Applications Closed' ||
+    getOfferLettersStatus(st) === 'done'
+  );
+}
+
+function isEnrolledOfferReceived(st: DocsStudentRecord): boolean {
+  return getOfferLettersStatus(st) === 'done';
+}
+
 export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
   mode = 'total',
 }) => {
   const { students: allStudents, batchOptions, refreshProfiles } = useDocsPortal();
-  const { navigate } = useUpGradWorkflow();
   const isEnrolledMode = mode === 'enrolled';
 
   const students = useMemo(
@@ -93,11 +117,15 @@ export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
 
   const [selectedBatch, setSelectedBatch] = useSessionState<string>('upgrad_students_batch_v1', 'all');
   const [statusFilter, setStatusFilter] = useState<SectionFilterKey>('all');
+  const [enrolledFilter, setEnrolledFilter] = useState<EnrolledCardFilter>('all');
   const [paidBatches, setPaidBatches] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState('');
   const [country, setCountry] = useSessionState('upgrad_students_country_v1', 'All');
   const [stage, setStage] = useSessionState('upgrad_students_stage_v1', 'All');
-  const [selectedStudent, setSelectedStudent] = usePersistedSelectedStudent('students', students);
+  const [selectedStudent, setSelectedStudent] = usePersistedSelectedStudent(
+    isEnrolledMode ? 'enrolled_students' : 'students',
+    students
+  );
   const [editModalOpen, setEditModalOpen] = useState(false);
 
   const loadBatchPayments = useCallback(async () => {
@@ -176,10 +204,32 @@ export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
     [batchFilteredStudents, paidBatches]
   );
 
+  const enrolledCounts = useMemo(() => {
+    const shortlistingApproved = batchFilteredStudents.filter(isEnrolledShortlistingApproved).length;
+    const applicationStart = batchFilteredStudents.filter(isEnrolledApplicationStarted).length;
+    const offerReceived = batchFilteredStudents.filter(isEnrolledOfferReceived).length;
+    return {
+      all: batchFilteredStudents.length,
+      shortlistingApproved,
+      applicationStart,
+      offerReceived,
+    };
+  }, [batchFilteredStudents]);
+
   const filtered = useMemo(
     () =>
       batchFilteredStudents.filter((st) => {
-        if (
+        if (isEnrolledMode) {
+          if (enrolledFilter === 'shortlisting_approved' && !isEnrolledShortlistingApproved(st)) {
+            return false;
+          }
+          if (enrolledFilter === 'application_start' && !isEnrolledApplicationStarted(st)) {
+            return false;
+          }
+          if (enrolledFilter === 'offer_received' && !isEnrolledOfferReceived(st)) {
+            return false;
+          }
+        } else if (
           statusFilter !== 'all' &&
           classifyStudentPaymentOrDrop(st, paidBatches) !== statusFilter
         ) {
@@ -198,7 +248,7 @@ export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
         const matchesStage = stage === 'All' || st.currentStage === stage;
         return matchesSearch && matchesCountry && matchesStage;
       }),
-    [batchFilteredStudents, statusFilter, paidBatches, search, country, stage]
+    [batchFilteredStudents, isEnrolledMode, enrolledFilter, statusFilter, paidBatches, search, country, stage]
   );
 
   const docProgress = (st: DocsStudentRecord) => {
@@ -206,17 +256,6 @@ export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
     const approved = docs.filter((d) => isApproved(d.status)).length;
     const total = Math.max(16, docs.length || 16);
     return { approved, total, percent: Math.round((approved / total) * 100) };
-  };
-
-  const openStudentAtStage = (st: DocsStudentRecord) => {
-    const s = Math.max(1, Number(st.stageNumber) || 1);
-    if (s >= 7) navigate('final-university', st.id);
-    else if (s === 6) navigate('offer-letters', st.id);
-    else if (s === 5) navigate('applications', st.id);
-    else if (s === 4) navigate('documentation', st.id);
-    else if (s === 3) navigate('student-approval', st.id);
-    else if (s === 2) navigate('shortlisting', st.id);
-    else setSelectedStudent(st);
   };
 
   const editFields: ProfileEditField[] = [
@@ -443,18 +482,105 @@ export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
       </div>
 
       {/* KPI Filter Cards */}
-      <SectionHeaderCards
-        totalLabel={isEnrolledMode ? 'Total Enrolled Students' : 'Total Students'}
-        doneLabel="Payments Received"
-        pendingLabel="Payments Pending"
-        droppedLabel="Dropped"
-        doneHint="Payment Received"
-        pendingHint="Payment Pending"
-        droppedHint="Dropped / Inactive"
-        counts={paymentCounts}
-        activeFilter={statusFilter}
-        onSelectFilter={setStatusFilter}
-      />
+      {isEnrolledMode ? (
+        <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fit,minmax(185px,1fr))] gap-2.5">
+          {[
+            {
+              key: 'all' as const,
+              label: 'Total Enrollment',
+              value: enrolledCounts.all,
+              hint: 'All Enrolled Profiles',
+              icon: Users,
+              iconTone: 'bg-blue-50 text-[#087cf5]',
+              hintTone: 'text-[#087cf5]',
+              valueTone: 'text-[#101d37]',
+              activeBorder: 'border-[#087cf5] ring-2 ring-[#087cf5]/15',
+            },
+            {
+              key: 'shortlisting_approved' as const,
+              label: 'Shortlisting Approved',
+              value: enrolledCounts.shortlistingApproved,
+              hint: 'Shortlist & Agreement Confirmed',
+              icon: CheckCircle2,
+              iconTone: 'bg-emerald-50 text-emerald-600',
+              hintTone: 'text-emerald-600',
+              valueTone: 'text-emerald-700',
+              activeBorder: 'border-emerald-500 ring-2 ring-emerald-100',
+            },
+            {
+              key: 'application_start' as const,
+              label: 'Application Start',
+              value: enrolledCounts.applicationStart,
+              hint: 'Applications Initiated / Submitted',
+              icon: Send,
+              iconTone: 'bg-violet-50 text-violet-600',
+              hintTone: 'text-violet-600',
+              valueTone: 'text-[#101d37]',
+              activeBorder: 'border-violet-500 ring-2 ring-violet-100',
+            },
+            {
+              key: 'offer_received' as const,
+              label: 'Offer Letter Received',
+              value: enrolledCounts.offerReceived,
+              hint: 'Admission Offers Won',
+              icon: Award,
+              iconTone: 'bg-amber-50 text-amber-600',
+              hintTone: 'text-amber-600',
+              valueTone: 'text-emerald-700',
+              activeBorder: 'border-amber-500 ring-2 ring-amber-100',
+            },
+          ].map((card) => {
+            const Icon = card.icon;
+            const isActive = enrolledFilter === card.key;
+            return (
+              <button
+                key={card.key}
+                type="button"
+                onClick={() =>
+                  setEnrolledFilter(
+                    isActive && card.key !== 'all' ? 'all' : card.key
+                  )
+                }
+                className={`text-left rounded-[10px] border bg-white px-3.5 py-3 shadow-xs transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                  isActive
+                    ? card.activeBorder
+                    : 'border-[#e5edf5] hover:border-slate-300'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                    {card.label}
+                  </div>
+                  <div className={`text-[22px] font-extrabold leading-tight mt-0.5 ${card.valueTone}`}>
+                    {card.value}
+                  </div>
+                  <div className={`text-[10.5px] font-semibold mt-0.5 truncate ${card.hintTone}`}>
+                    {card.hint}
+                  </div>
+                </div>
+                <div
+                  className={`w-10 h-10 rounded-[10px] flex items-center justify-center shrink-0 ${card.iconTone}`}
+                >
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={2} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <SectionHeaderCards
+          totalLabel="Total Students"
+          doneLabel="Payments Received"
+          pendingLabel="Payments Pending"
+          droppedLabel="Dropped"
+          doneHint="Payment Received"
+          pendingHint="Payment Pending"
+          droppedHint="Dropped / Inactive"
+          counts={paymentCounts}
+          activeFilter={statusFilter}
+          onSelectFilter={setStatusFilter}
+        />
+      )}
 
       {/* Filters Bar */}
       <div className="bg-white border border-[#e2e8f0] rounded-[9px] p-2.5 shadow-xs flex flex-wrap items-center gap-2">
@@ -521,7 +647,7 @@ export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
                   return (
                     <tr
                       key={st.id}
-                      onClick={() => openStudentAtStage(st)}
+                      onClick={() => setSelectedStudent(st)}
                       className="hover:bg-violet-50/40 cursor-pointer transition-colors group"
                     >
                       <td className="py-2.5 px-2.5 align-middle text-[#64748b]">{idx + 1}</td>
@@ -618,24 +744,10 @@ export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
                             onUpdated={refreshProfiles}
                           />
                           <button
-                            onClick={() => openStudentAtStage(st)}
-                            className="min-w-[136px] px-2.5 py-1.5 rounded-[6px] bg-violet-600 hover:bg-violet-700 text-white font-semibold text-[11px] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-xs cursor-pointer"
+                            onClick={() => setSelectedStudent(st)}
+                            className="min-w-[120px] px-3 py-1.5 rounded-[6px] bg-violet-600 hover:bg-violet-700 text-white font-semibold text-[11px] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-xs cursor-pointer"
                           >
-                            <span>
-                              {st.stageNumber >= 7
-                                ? 'Final University'
-                                : st.stageNumber === 6
-                                  ? 'Offer Letter'
-                                  : st.stageNumber === 5
-                                    ? 'Applications'
-                                    : st.stageNumber === 4
-                                      ? 'Documentation'
-                                      : st.stageNumber === 3
-                                        ? 'Shortlisting Approval'
-                                        : st.stageNumber === 2
-                                          ? 'Shortlisting'
-                                          : 'View Profile'}
-                            </span>
+                            <span>Open Profile</span>
                             <ArrowRight className="w-3 h-3 shrink-0" />
                           </button>
                         </div>

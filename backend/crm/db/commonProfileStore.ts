@@ -2374,3 +2374,33 @@ export function createUpgradCommonProfile(
   }
   return created;
 }
+
+export function updateStudentFollowUpOnDisk(
+  studentId: string,
+  nextFollowUp: string,
+  note?: string,
+  operatorName = 'CRM Lead'
+): CommonStudentProfile | null {
+  const profile = getUpgradCommonProfileById(studentId);
+  if (!profile || !profile.db_path) return null;
+  const db = openSqlite(profile.db_path, false);
+  try {
+    db.prepare(`UPDATE student_profiles SET next_follow_up = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(
+      nextFollowUp,
+      profile.id
+    );
+    db.prepare(`
+      INSERT INTO timeline_activities (id, student_id, action, portal_role, operator_name, details, dot_color)
+      VALUES (?, ?, ?, 'counsellor', ?, ?, 'bg-[#087cf5]')
+    `).run(
+      `tl-${crypto.randomUUID()}`,
+      profile.id,
+      `Follow-up Scheduled (${nextFollowUp})`,
+      operatorName,
+      note || `Next follow-up updated to ${nextFollowUp}.`
+    );
+  } finally {
+    db.close();
+  }
+  return getUpgradCommonProfileById(profile.id);
+}

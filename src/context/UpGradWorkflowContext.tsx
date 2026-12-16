@@ -128,7 +128,6 @@ const VALID_UPGRAD_ROUTES = new Set<string>([
   'tasks',
   'communication',
   'activity-history',
-  'reports',
   'finance',
   'finance-payments',
   'settings',
@@ -271,6 +270,19 @@ export const UpGradWorkflowProvider: React.FC<{ children: React.ReactNode }> = (
     } else {
       setIsLoadingData(false);
     }
+    const onDataChanged = () => {
+      if (!isAuthenticated) return;
+      void fetch('/api/crm/tasks', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((payload) => {
+          if (payload?.success && Array.isArray(payload.data)) {
+            setTasks(payload.data);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('upgrad-data-changed', onDataChanged);
+    return () => window.removeEventListener('upgrad-data-changed', onDataChanged);
   }, [isAuthenticated, refreshData]);
 
   useEffect(() => {

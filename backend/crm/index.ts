@@ -31,14 +31,20 @@ import {
   resolveStudentStoredFile,
   saveCommonStudentLoginDetails,
   updateCommonProfileSection,
+  updateStudentFollowUpOnDisk,
   uploadCommonOfficialDocument,
   uploadCommonStudentDocument,
 } from './db/commonProfileStore';
 import { validateDocumentationDetails } from './db/documentationFields';
 import {
+  createMessageInDb,
   createTaskInDb,
+  deleteTaskInDb,
+  listMessagesFromDb,
   listTasksFromDb,
+  markThreadReadInDb,
   toggleTaskInDb,
+  updateTaskInDb,
 } from './db/crmLeadDb';
 import {
   assertUpgradSectionUnlocked,
@@ -462,9 +468,10 @@ const rejectLockedLegacyMutation = (_req: Request, res: Response) => {
 app.put('/api/crm/students/:id', rejectLockedLegacyMutation);
 app.patch('/api/crm/students/:id', rejectLockedLegacyMutation);
 
-// Tasks endpoints (kept intact for TasksView)
+// Tasks endpoints (linked with student follow-ups on disk)
 app.get('/api/crm/tasks', (_req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     res.json({ success: true, data: listTasksFromDb() });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -473,19 +480,46 @@ app.get('/api/crm/tasks', (_req, res) => {
 
 app.post('/api/crm/tasks', (req, res) => {
   try {
-    const { title, studentName, studentId, time, tag } = req.body || {};
+    const {
+      title,
+      studentName,
+      studentId,
+      time,
+      dueDate,
+      assignedTo,
+      channel,
+      notes,
+      tag,
+      updateFollowUp,
+    } = req.body || {};
     const cleanTitle = cleanText(title, 200);
     if (!cleanTitle) {
       return res.status(400).json({ success: false, error: 'Task title is required.' });
     }
+    const cleanStudentId = cleanText(studentId, 80) || undefined;
+    const cleanDueDate = cleanText(dueDate, 30) || new Date().toISOString().slice(0, 10);
     const created = createTaskInDb({
       title: cleanTitle,
       studentName: cleanText(studentName, 80) || 'General',
-      studentId: cleanText(studentId, 80) || undefined,
-      time: cleanText(time, 40) || 'Today',
+      studentId: cleanStudentId,
+      time: cleanText(time, 40) || '11:00 AM',
+      dueDate: cleanDueDate,
+      assignedTo: cleanText(assignedTo, 80) || 'Neha Sharma',
+      channel: cleanText(channel, 40) || 'Follow-up',
+      notes: cleanText(notes, 400) || undefined,
       tag: tag || 'Upcoming',
       completed: false,
     });
+    if (updateFollowUp !== false && cleanStudentId && cleanDueDate) {
+      try {
+        updateStudentFollowUpOnDisk(
+          cleanStudentId,
+          cleanDueDate,
+          `${cleanTitle} (${created.time})`,
+          created.assignedTo || 'CRM Lead'
+        );
+      } catch {}
+    }
     res.status(201).json({ success: true, data: created });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -499,6 +533,96 @@ app.patch('/api/crm/tasks/:id/toggle', (req, res) => {
       return res.status(404).json({ success: false, error: 'Task not found' });
     }
     res.json({ success: true, data: updated });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.patch('/api/crm/tasks/:id', (req, res) => {
+  try {
+    const updated = updateTaskInDb(String(req.params.id || ''), req.body || {});
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Task not found' });
+    }
+    res.json({ success: true, data: updated });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.delete('/api/crm/tasks/:id', (req, res) => {
+  try {
+    const deleted = deleteTaskInDb(String(req.params.id || ''));
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Task not found' });
+    }
+    res.json({ success: true });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// WhatsApp-style Communications endpoints (persisted to communications.db + student timeline)
+app.get('/api/crm/communications', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const threadId = cleanText(req.query.threadId, 120) || undefined;
+    res.json({ success: true, data: listMessagesFromDb(threadId) });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/crm/communications', (req, res) => {
+  try {
+    const {
+      threadId,
+      contactType,
+      contactName,
+      senderName,
+      senderRole,
+      direction,
+      channel,
+      body,
+    } = req.body || {};
+    const cleanThreadId = cleanText(threadId, 120);
+    const cleanBody = cleanText(body, 2000);
+    if (!cleanThreadId || !cleanBody) {
+      return res.status(400).json({ success: false, error: 'threadId and message body are required.' });
+    }
+    const created = createMessageInDb({
+      threadId: cleanThreadId,
+      contactType: contactType === 'counsellor' || contactType === 'group' ? contactType : 'student',
+      contactName: cleanText(contactName, 100) || cleanThreadId,
+      senderName: cleanText(senderName, 80) || 'CRM Lead',
+      senderRole: cleanText(senderRole, 40) || 'staff',
+      direction: direction === 'incoming' ? 'incoming' : 'outgoing',
+      channel: channel === 'email' || channel === 'call_note' ? channel : 'whatsapp',
+      body: cleanBody,
+    });
+
+    if (created.contactType === 'student') {
+      try {
+        addCommonTimelineActivity(
+          cleanThreadId,
+          `${created.channel === 'email' ? 'Email Sent' : created.channel === 'call_note' ? 'Call Follow-up Logged' : 'WhatsApp Message Sent'}`,
+          cleanBody.slice(0, 180),
+          created.senderName
+        );
+      } catch {}
+    }
+
+    res.status(201).json({ success: true, data: created });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.patch('/api/crm/communications/:threadId/read', (req, res) => {
+  try {
+    const threadId = decodeURIComponent(String(req.params.threadId || ''));
+    if (threadId) markThreadReadInDb(threadId);
+    res.json({ success: true });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }

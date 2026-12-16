@@ -537,3 +537,118 @@ export function mapCommonProfileToDocsStudent(p: CommonStudentProfile): DocsStud
     rawProfile: p,
   };
 }
+
+export interface UpgradTaskItem {
+  id: string;
+  title: string;
+  studentName: string;
+  studentId?: string;
+  time: string;
+  dueDate?: string;
+  assignedTo?: string;
+  channel?: string;
+  notes?: string;
+  tag: 'Due Now' | 'Upcoming' | 'High Priority';
+  completed: boolean;
+  createdAt?: string;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  threadId: string;
+  contactType: 'student' | 'counsellor' | 'group';
+  contactName: string;
+  senderName: string;
+  senderRole: string;
+  direction: 'outgoing' | 'incoming';
+  channel: 'whatsapp' | 'email' | 'call_note';
+  body: string;
+  status: 'sent' | 'delivered' | 'read';
+  createdAt: string;
+}
+
+export async function fetchUpgradTasks(): Promise<UpgradTaskItem[]> {
+  return (await fetchJson<UpgradTaskItem[]>('/api/crm/tasks')) || [];
+}
+
+export async function createUpgradTask(payload: {
+  title: string;
+  studentName: string;
+  studentId?: string;
+  time: string;
+  dueDate?: string;
+  assignedTo?: string;
+  channel?: string;
+  notes?: string;
+  tag?: 'Due Now' | 'Upcoming' | 'High Priority';
+  updateFollowUp?: boolean;
+}): Promise<UpgradTaskItem> {
+  const res = await fetch('/api/crm/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || 'Could not create task.');
+  }
+  window.dispatchEvent(new CustomEvent('upgrad-data-changed'));
+  return json.data;
+}
+
+export async function toggleUpgradTask(taskId: string): Promise<UpgradTaskItem> {
+  const res = await fetch(`/api/crm/tasks/${encodeURIComponent(taskId)}/toggle`, {
+    method: 'PATCH',
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || 'Could not update task.');
+  }
+  window.dispatchEvent(new CustomEvent('upgrad-data-changed'));
+  return json.data;
+}
+
+export async function deleteUpgradTask(taskId: string): Promise<void> {
+  const res = await fetch(`/api/crm/tasks/${encodeURIComponent(taskId)}`, {
+    method: 'DELETE',
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || 'Could not delete task.');
+  }
+  window.dispatchEvent(new CustomEvent('upgrad-data-changed'));
+}
+
+export async function fetchCommunications(threadId?: string): Promise<ChatMessageItem[]> {
+  const query = threadId ? `?threadId=${encodeURIComponent(threadId)}` : '';
+  return (await fetchJson<ChatMessageItem[]>(`/api/crm/communications${query}`)) || [];
+}
+
+export async function sendCommunicationMessage(payload: {
+  threadId: string;
+  contactType: 'student' | 'counsellor' | 'group';
+  contactName: string;
+  senderName: string;
+  senderRole?: string;
+  direction?: 'outgoing' | 'incoming';
+  channel?: 'whatsapp' | 'email' | 'call_note';
+  body: string;
+}): Promise<ChatMessageItem> {
+  const res = await fetch('/api/crm/communications', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.error || 'Could not send message.');
+  }
+  window.dispatchEvent(new CustomEvent('upgrad-data-changed'));
+  return json.data;
+}
+
+export async function markCommunicationRead(threadId: string): Promise<void> {
+  await fetch(`/api/crm/communications/${encodeURIComponent(threadId)}/read`, {
+    method: 'PATCH',
+  }).catch(() => {});
+}

@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Calendar,
   CheckSquare,
-  ExternalLink,
   FileCheck2,
   GraduationCap,
   Mail,
@@ -923,16 +922,13 @@ export const DashboardStudentsPanel: React.FC<DashboardStudentsPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (activeStudent.email) {
-                      window.location.href = `mailto:${activeStudent.email}`;
-                    } else {
-                      navigate('communication', activeStudent.id);
-                    }
+                    setSelectedId(activeStudent.id);
+                    navigate('communication', activeStudent.id);
                   }}
                   className="py-1.5 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Send Email</span>
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Open WhatsApp</span>
                 </button>
               </div>
             </div>

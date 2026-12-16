@@ -17,7 +17,6 @@ import {
   Compass,
   History,
   MessageSquare,
-  BarChart3,
   CreditCard,
   Settings,
   X,
@@ -103,7 +102,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onCloseMob
     { id: 'activity-history', label: 'Activity History', icon: History },
     { id: 'tasks', label: 'Tasks & Follow-ups', icon: CheckSquare, badge: pendingTasksCount },
     { id: 'communication', label: 'Communications', icon: MessageSquare },
-    { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
     { id: 'finance', label: 'Finance & Payments', icon: CreditCard },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];

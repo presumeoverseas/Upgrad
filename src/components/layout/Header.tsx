@@ -40,6 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
   const {
     currentUser,
     currentRoute,
+    tasks,
     logout,
     resetDemoData,
     navigate,
@@ -153,27 +154,33 @@ export const Header: React.FC<HeaderProps> = ({
     (n) => !readNotifications.includes(n.id)
   ).length;
 
-  // Calendar agenda schedule items
-  const calendarItems = [
-    {
-      id: 'cal-1',
-      time: '11:00 AM',
-      title: 'Counselling Follow-up Call',
-      person: students[0]?.name || 'Active Student',
-      tag: 'Italy Admissions',
-      tagColor: 'bg-blue-50 text-blue-700',
-      studentId: students[0]?.id,
-    },
-    {
-      id: 'cal-2',
-      time: '12:30 PM',
-      title: 'University Shortlist Consultation',
-      person: students[1]?.name || 'Shortlist Queue',
-      tag: 'University Match',
-      tagColor: 'bg-emerald-50 text-emerald-700',
-      studentId: students[1]?.id,
-    },
-  ];
+  // Live calendar agenda schedule items synced from SQLite tasks & student follow-ups
+  const pendingTasks = tasks.filter((t) => !t.completed);
+  const calendarItems =
+    pendingTasks.length > 0
+      ? pendingTasks.slice(0, 8).map((t) => ({
+          id: t.id,
+          time: t.time || '11:00 AM',
+          title: t.title,
+          person: t.studentName,
+          tag: t.tag,
+          tagColor:
+            t.tag === 'Due Now'
+              ? 'bg-rose-50 text-rose-700'
+              : t.tag === 'High Priority'
+              ? 'bg-amber-50 text-amber-800'
+              : 'bg-blue-50 text-blue-700',
+          studentId: t.studentId || undefined,
+        }))
+      : students.slice(0, 4).map((st) => ({
+          id: `cal-${st.id}`,
+          time: st.nextFollowUp || 'Today',
+          title: `${st.overallStatus || st.currentStage} Follow-up`,
+          person: st.name,
+          tag: st.counsellor || 'Italy Admissions',
+          tagColor: 'bg-blue-50 text-blue-700',
+          studentId: st.id,
+        }));
 
   const handleSelectStudentFromSearch = (student: DocsStudentRecord) => {
     setSelectedStudentId(student.id);
@@ -462,10 +469,15 @@ export const Header: React.FC<HeaderProps> = ({
                 setShowNotifications(false);
                 setShowProfileMenu(false);
               }}
-              title="Today's Schedule & Appointments"
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              title="Tasks & Follow-up Schedule"
+              className="relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <Calendar className="w-4 h-4 shrink-0" />
+              {pendingTasks.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-3.5 px-1 bg-[#087cf5] text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                  {pendingTasks.length}
+                </span>
+              )}
             </button>
 
             {/* Calendar Popover */}
@@ -474,14 +486,14 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
                   <div>
                     <h4 className="text-[13px] font-extrabold text-slate-900 leading-tight">
-                      Today&apos;s Appointments
+                      Tasks &amp; Follow-up Schedule
                     </h4>
                     <p className="text-[10.5px] text-slate-400 mt-0.5">
-                      Counselling sessions &amp; verification slots
+                      Counsellor follow-ups &amp; dossier deadlines
                     </p>
                   </div>
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
-                    {calendarItems.length} Slots
+                    {calendarItems.length} Items
                   </span>
                 </div>
 
@@ -491,11 +503,7 @@ export const Header: React.FC<HeaderProps> = ({
                       key={item.id}
                       onClick={() => {
                         setShowCalendar(false);
-                        if (item.studentId) {
-                          navigate('dashboard', item.studentId);
-                        } else {
-                          navigate('tasks');
-                        }
+                        navigate('tasks', item.studentId);
                       }}
                       className="p-3 hover:bg-slate-50 transition-colors cursor-pointer flex items-start gap-2.5"
                     >

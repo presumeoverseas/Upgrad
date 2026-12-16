@@ -300,7 +300,12 @@ export interface TaskItem {
   id: string;
   title: string;
   studentName: string;
+  studentId?: string;
   time: string;
+  dueDate?: string;
+  assignedTo?: string;
+  channel?: string;
+  notes?: string;
   tag: 'Due Now' | 'Upcoming' | 'High Priority';
   completed: boolean;
 }

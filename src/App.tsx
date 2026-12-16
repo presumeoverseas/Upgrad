@@ -18,7 +18,6 @@ import { DocsFinalUniversityView } from './views/docs/DocsFinalUniversityView';
 import { DocsFinancePaymentsView } from './views/docs/DocsFinancePaymentsView';
 import { CommunicationView } from './views/CommunicationView';
 import { TasksView } from './views/TasksView';
-import { ReportsView } from './views/ReportsView';
 import { SettingsView } from './views/SettingsView';
 import {
   ScholarshipView,
@@ -78,7 +77,6 @@ const AppContent: React.FC = () => {
             {currentRoute === 'tasks' && <TasksView />}
             {currentRoute === 'communication' && <CommunicationView />}
             {currentRoute === 'activity-history' && <DocsActivityHistoryView />}
-            {currentRoute === 'reports' && <ReportsView />}
             {(currentRoute === 'finance' || currentRoute === 'finance-payments') && (
               <DocsFinancePaymentsView />
             )}
