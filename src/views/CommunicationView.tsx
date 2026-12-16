@@ -6,7 +6,7 @@ export const CommunicationView: React.FC = () => {
   const { students } = useUpGradWorkflow();
 
   return (
-    <div className="p-4 sm:p-6 space-y-4 max-w-[1580px] mx-auto select-none">
+    <div className="p-3 sm:p-5 w-full min-w-0 space-y-4 select-none">
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
           <MessageSquare className="w-5 h-5 text-[#e21b22]" />

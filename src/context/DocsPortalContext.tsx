@@ -7,11 +7,15 @@ import {
   mapCommonProfileToDocsStudent,
 } from '../services/presumeApi';
 import { dedupeStudentProfiles, UpgradBatchOption } from '../utils/docsHelpers';
+import { getCounsellorList } from '../constants/counsellors';
 
 interface DocsPortalContextValue {
   profiles: CommonStudentProfile[];
   students: DocsStudentRecord[];
   batchOptions: UpgradBatchOption[];
+  counsellors: string[];
+  selectedCounsellor: string;
+  setSelectedCounsellor: (name: string) => void;
   loading: boolean;
   error: string | null;
   selectedStudentId: string | null;
@@ -30,6 +34,7 @@ export const DocsPortalProvider: React.FC<{
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [selectedCounsellor, setSelectedCounsellor] = useState<string>('ALL');
 
   const refreshProfiles = useCallback(async () => {
     if (!enabled) return;
@@ -78,12 +83,17 @@ export const DocsPortalProvider: React.FC<{
     return dedupeStudentProfiles(profiles.map(mapCommonProfileToDocsStudent));
   }, [profiles]);
 
+  const counsellors = useMemo(() => getCounsellorList(students), [students]);
+
   return (
     <DocsPortalContext.Provider
       value={{
         profiles,
         students,
         batchOptions,
+        counsellors,
+        selectedCounsellor,
+        setSelectedCounsellor,
         loading,
         error,
         selectedStudentId,

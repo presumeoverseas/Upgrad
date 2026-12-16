@@ -16,13 +16,16 @@ import {
 } from './config/dataDir';
 import {
   addCommonTimelineActivity,
+  createUpgradCommonProfile,
   deleteApplicationRow,
   deleteCommonOfficialDocument,
   deleteShortlistRow,
   getAllUpgradCommonProfiles,
+  getUpgradActivityHistory,
   getUpgradCommonProfileById,
   getUpgradFinanceBatchesFromDisk,
   listUpgradBatchesFromDisk,
+  listUpgradCounsellorsFromDisk,
   mapCommonProfileToFrontendStudent,
   readCommonStudentLoginDetails,
   resolveStudentStoredFile,
@@ -101,17 +104,13 @@ function extractActor(req: Request): { name: string; email?: string; role: strin
 // Website auth routes (/api/website/auth/signup)
 app.use('/api/website/auth', websiteAuthRouter);
 
-// Health & storage config endpoint
+// Health & portal config endpoint (never expose raw server filesystem paths)
 app.get('/api/crm/config', (_req, res) => {
   res.json({
     success: true,
     data: {
-      crmDataDir: CRM_DATA_DIR,
-      presumeDataDir: PRESUME_DATA_DIR,
-      studentProfileDir: CRM_STUDENT_PROFILE_DIR,
-      leadDbPath: CRM_PRISMA_DB_PATH,
-      systemDbDir: CRM_SYSTEM_DB_DIR,
-      usersDbPath: WEBSITE_USERS_DB_PATH,
+      status: 'connected',
+      mode: 'upgrad-monitoring',
     },
   });
 });
@@ -123,6 +122,11 @@ app.get('/api/crm/config', (_req, res) => {
 app.get('/api/crm/upgrad-batches', (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ success: true, data: listUpgradBatchesFromDisk() });
+});
+
+app.get('/api/crm/counsellors', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, data: listUpgradCounsellorsFromDisk() });
 });
 
 app.get('/api/crm/upgrad/batches', (_req, res) => {
@@ -150,6 +154,18 @@ app.get('/api/crm/common-profiles', (_req, res) => {
   } catch (error: any) {
     console.error('[GET /api/crm/common-profiles ERROR]', error);
     res.status(500).json({ success: false, error: error.message || 'Failed to load profiles' });
+  }
+});
+
+app.get('/api/crm/activity-history', (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const limitRaw = Number(req.query?.limit || 150);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : 150;
+    const data = getUpgradActivityHistory(limit);
+    res.json({ success: true, count: data.length, data });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || 'Failed to load activity history' });
   }
 });
 
@@ -255,7 +271,9 @@ app.put('/api/crm/common-profiles/:id/section/:section', (req, res) => {
     }
 
     const actor = extractActor(req);
-    const updated = updateCommonProfileSection(profile.id, section, data, actor);
+    const updated = updateCommonProfileSection(profile.id, section, data, actor, {
+      unlockedSection: upgradSection,
+    });
     res.json({ success: true, data: updated });
   } catch (error: any) {
     res.status(error.status || 500).json({ success: false, error: error.message });
@@ -283,7 +301,8 @@ app.post('/api/crm/common-profiles/:id/official-documents', (req, res) => {
     if (!profile) {
       return res.status(404).json({ success: false, error: 'Student profile not found' });
     }
-    const upgradSection = req.body?.upgradSection || 'applications';
+    const rawRequested = String(req.body?.upgradSection || 'applications');
+    const upgradSection = UPGRAD_PORTAL_SECTIONS[rawRequested] ? rawRequested : 'applications';
     assertUpgradSectionUnlocked(profile.id, upgradSection);
     const actor = extractActor(req);
     const updated = uploadCommonOfficialDocument(profile.id, req.body || {}, actor.name);
@@ -321,7 +340,9 @@ app.delete('/api/crm/common-profiles/:id/official-documents/:docId', (req, res) 
   try {
     const profile = getUpgradCommonProfileById(String(req.params.id || ''));
     if (!profile) return res.status(404).json({ success: false, error: 'Student profile not found' });
-    assertUpgradSectionUnlocked(profile.id, 'applications');
+    const rawRequested = String(req.query?.upgradSection || req.body?.upgradSection || 'applications');
+    const upgradSection = UPGRAD_PORTAL_SECTIONS[rawRequested] ? rawRequested : 'applications';
+    assertUpgradSectionUnlocked(profile.id, upgradSection);
     const updated = deleteCommonOfficialDocument(profile.id, String(req.params.docId || ''));
     res.json({ success: true, data: updated });
   } catch (error: any) {
@@ -403,11 +424,25 @@ app.get('/api/crm/students', (_req, res) => {
   }
 });
 
-app.post('/api/crm/students', (_req, res) => {
-  res.status(403).json({
-    success: false,
-    error: 'New student registration is disabled in the upGrad monitoring portal. Register students in Presume+CRM.',
-  });
+app.post('/api/crm/students', (req, res) => {
+  try {
+    const body = req.body || {};
+    const operatorName = cleanText(body.operatorName, 80) || 'CRM Lead';
+    const createdProfile = createUpgradCommonProfile(body, operatorName);
+    const frontendStudent = mapCommonProfileToFrontendStudent(createdProfile);
+    res.status(201).json({
+      success: true,
+      data: frontendStudent,
+      profile: createdProfile,
+    });
+  } catch (error: any) {
+    console.error('[POST /api/crm/students ERROR]', error);
+    const status = /already exists|required/i.test(String(error?.message || '')) ? 400 : 500;
+    res.status(status).json({
+      success: false,
+      error: error?.message || 'Could not create student profile.',
+    });
+  }
 });
 
 app.post('/api/bridge/resolve-or-create', requireBridgeSecret, (_req, res) => {

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Search,
   Bell,
@@ -7,47 +7,117 @@ import {
   ChevronDown,
   RotateCcw,
   Plus,
-  CheckCircle2,
-  Clock,
-  FileCheck2,
-  Award,
-  UserCheck,
   X,
-  ExternalLink,
-  MessageCircle,
-  Phone,
   ArrowRight,
-  Sparkles,
-  Send,
-  GraduationCap,
-  AlertCircle,
   Users,
+  Menu,
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../../context/UpGradWorkflowContext';
+import { useDocsPortal } from '../../context/DocsPortalContext';
+import {
+  ActivityHistoryItem,
+  DocsStudentRecord,
+  fetchUpgradActivityHistory,
+} from '../../services/presumeApi';
+import {
+  formatRelativeActivityTime,
+  getActivityVisual,
+} from '../../utils/activityHelpers';
+import { StudentAvatar } from '../common/StudentAvatar';
+import { normalizeCounsellorName } from '../../constants/counsellors';
+
+const READ_NOTIFS_KEY = 'upgrad_read_notifications_v1';
 
 interface HeaderProps {
   onOpenRegisterModal: () => void;
+  onOpenMobileMenu?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
+export const Header: React.FC<HeaderProps> = ({
+  onOpenRegisterModal,
+  onOpenMobileMenu,
+}) => {
   const {
     currentUser,
+    currentRoute,
     logout,
     resetDemoData,
-    students,
-    setSelectedStudent,
     navigate,
-    tasks,
   } = useUpGradWorkflow();
+  const {
+    students,
+    counsellors,
+    selectedCounsellor,
+    setSelectedCounsellor,
+    setSelectedStudentId,
+    refreshProfiles,
+  } = useDocsPortal();
+
+  const counsellorStages = new Set([
+    'shortlisting',
+    'university-shortlisting',
+    'student-approval',
+    'documentation',
+    'applications',
+    'applications-progress',
+    'offer-letters',
+    'final-university',
+  ]);
+
+  const handleHeaderCounsellorChange = (nextName: string) => {
+    setSelectedCounsellor(nextName);
+    setSelectedStudentId(null);
+    if (nextName !== 'ALL' && !counsellorStages.has(currentRoute)) {
+      navigate('shortlisting');
+    }
+  };
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [readNotifications, setReadNotifications] = useState<string[]>([]);
+  const [activityNotifications, setActivityNotifications] = useState<ActivityHistoryItem[]>([]);
+  const [readNotifications, setReadNotifications] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(READ_NOTIFS_KEY);
+      return saved ? (JSON.parse(saved) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const items = await fetchUpgradActivityHistory(25);
+      setActivityNotifications(items);
+    } catch {
+      // Keep previous list on transient network error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadNotifications();
+    const onRefresh = () => void loadNotifications();
+    window.addEventListener('upgrad-data-changed', onRefresh);
+    window.addEventListener('upgrad-lock-changed', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    const timer = window.setInterval(onRefresh, 15000);
+    return () => {
+      window.removeEventListener('upgrad-data-changed', onRefresh);
+      window.removeEventListener('upgrad-lock-changed', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+      window.clearInterval(timer);
+    };
+  }, [loadNotifications]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(READ_NOTIFS_KEY, JSON.stringify(readNotifications.slice(-200)));
+    } catch {}
+  }, [readNotifications]);
 
   // Close search results when clicking outside
   useEffect(() => {
@@ -63,77 +133,22 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Filter students based on query
+  // Filter live SQLite students based on query
   const filteredSearchStudents = searchQuery.trim()
-    ? students.filter(
-        (s) =>
-          s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.mobile.includes(searchQuery) ||
-          s.leadId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.countryInterest.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.courseInterest.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+    ? students.filter((s) => {
+        const q = searchQuery.toLowerCase();
+        return (
+          s.name.toLowerCase().includes(q) ||
+          (s.phone || '').includes(searchQuery) ||
+          (s.studentId || '').toLowerCase().includes(q) ||
+          (s.leadId || '').toLowerCase().includes(q) ||
+          (s.country || '').toLowerCase().includes(q) ||
+          (s.preferredCourse || '').toLowerCase().includes(q)
+        );
+      })
     : [];
 
-  // Notifications derived from actual live CRM data
-  const notificationsList = [
-    {
-      id: 'notif-1',
-      title: 'Offer Letter Received',
-      detail: 'Rahul Sharma received admission offer from University of Bologna',
-      time: '10m ago',
-      type: 'offer',
-      icon: Award,
-      iconColor: 'text-emerald-600 bg-emerald-50',
-      route: 'offer-letters',
-      studentId: 'stu-rahul',
-    },
-    {
-      id: 'notif-2',
-      title: 'Student Approved Choices',
-      detail: 'Priya Singh confirmed 2 universities for application filing',
-      time: '35m ago',
-      type: 'approval',
-      icon: UserCheck,
-      iconColor: 'text-indigo-600 bg-indigo-50',
-      route: 'applications',
-      studentId: 'stu-priya',
-    },
-    {
-      id: 'notif-3',
-      title: 'Document Review Required',
-      detail: '12th Marksheet & IELTS score card pending verification',
-      time: '1h ago',
-      type: 'docs',
-      icon: FileCheck2,
-      iconColor: 'text-purple-600 bg-purple-50',
-      route: 'documentation',
-      studentId: 'stu-rahul',
-    },
-    {
-      id: 'notif-4',
-      title: 'Solvency Statement Flagged',
-      detail: 'Re-upload required for Rahul Sharma (28-day rule)',
-      time: '2h ago',
-      type: 'alert',
-      icon: AlertCircle,
-      iconColor: 'text-rose-600 bg-rose-50',
-      route: 'documentation',
-      studentId: 'stu-rahul',
-    },
-    {
-      id: 'notif-5',
-      title: 'Follow-up Due Now',
-      detail: 'Schedule call with Amit Kumar for visa document review',
-      time: '3h ago',
-      type: 'task',
-      icon: Clock,
-      iconColor: 'text-amber-600 bg-amber-50',
-      route: 'tasks',
-      studentId: 'stu-amit',
-    },
-  ];
-
+  const notificationsList = activityNotifications.slice(0, 15);
   const unreadCount = notificationsList.filter(
     (n) => !readNotifications.includes(n.id)
   ).length;
@@ -144,41 +159,24 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
       id: 'cal-1',
       time: '11:00 AM',
       title: 'Counselling Follow-up Call',
-      person: 'Rahul Sharma',
+      person: students[0]?.name || 'Active Student',
       tag: 'Italy Admissions',
       tagColor: 'bg-blue-50 text-blue-700',
-      studentId: 'stu-rahul',
+      studentId: students[0]?.id,
     },
     {
       id: 'cal-2',
       time: '12:30 PM',
       title: 'University Shortlist Consultation',
-      person: 'Priya Singh',
-      tag: 'Germany IU 1+1',
+      person: students[1]?.name || 'Shortlist Queue',
+      tag: 'University Match',
       tagColor: 'bg-emerald-50 text-emerald-700',
-      studentId: 'stu-priya',
-    },
-    {
-      id: 'cal-3',
-      time: '02:00 PM',
-      title: 'Application Fee Confirmation',
-      person: 'Amit Kumar',
-      tag: 'Canada / Italy',
-      tagColor: 'bg-amber-50 text-amber-700',
-      studentId: 'stu-amit',
-    },
-    {
-      id: 'cal-4',
-      time: '04:30 PM',
-      title: 'Pre-Departure Briefing Webinar',
-      person: 'Enrolled Batch',
-      tag: 'Rome / Berlin',
-      tagColor: 'bg-purple-50 text-purple-700',
+      studentId: students[1]?.id,
     },
   ];
 
-  const handleSelectStudentFromSearch = (student: typeof students[0]) => {
-    setSelectedStudent(student);
+  const handleSelectStudentFromSearch = (student: DocsStudentRecord) => {
+    setSelectedStudentId(student.id);
     setSearchQuery('');
     setShowSearchResults(false);
     navigate('dashboard', student.id);
@@ -188,8 +186,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
     if (notifId && !readNotifications.includes(notifId)) {
       setReadNotifications((prev) => [...prev, notifId]);
     }
+    if (studentId) {
+      setSelectedStudentId(studentId);
+    }
     setShowNotifications(false);
-    navigate(route, studentId);
+    navigate(route || 'activity-history', studentId);
   };
 
   return (
@@ -206,12 +207,23 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
         />
       )}
 
-      <header className="h-14 bg-white border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-2xs gap-3">
-        {/* Left: Global Quick Search with Live Interactive Results */}
-        <div
-          ref={searchContainerRef}
-          className="relative flex items-center flex-1 max-w-md min-w-0"
-        >
+      <header className="min-h-14 py-1.5 bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between sticky top-0 z-30 shadow-2xs gap-2 sm:gap-3 w-full">
+        {/* Left: Mobile Menu Toggle + Global Quick Search */}
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          {onOpenMobileMenu && (
+            <button
+              type="button"
+              onClick={onOpenMobileMenu}
+              aria-label="Open navigation menu"
+              className="md:hidden p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 shrink-0"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
+          <div
+            ref={searchContainerRef}
+            className="relative flex items-center flex-1 max-w-md min-w-[120px]"
+          >
           <div className="relative w-full">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -256,27 +268,27 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
                       className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center justify-between gap-2.5 transition-colors group cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <img
+                        <StudentAvatar
+                          name={st.name}
                           src={st.avatar}
-                          alt={st.name}
-                          className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
+                          className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200 text-[10px]"
                         />
                         <div className="min-w-0">
                           <div className="text-[12px] font-bold text-slate-900 group-hover:text-[#087cf5] truncate leading-tight">
                             {st.name}
                           </div>
                           <div className="text-[10.5px] text-slate-500 truncate leading-tight mt-0.5">
-                            {st.mobile} &bull; {st.leadId}
+                            {st.phone || '-'} &bull; {st.leadId || st.studentId}
                           </div>
                         </div>
                       </div>
 
                       <div className="text-right shrink-0">
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 whitespace-nowrap">
-                          {st.countryInterest}
+                          {st.country}
                         </span>
                         <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
-                          {st.statusText}
+                          {st.currentStage}
                         </div>
                       </div>
                     </button>
@@ -289,17 +301,41 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
               )}
             </div>
           )}
+          </div>
         </div>
 
-        {/* Right Controls: Add Student (disabled), WhatsApp, Notifications, Calendar, Profile */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        {/* Right Controls: Counsellor Filter, Add Student, WhatsApp, Notifications, Calendar, Profile */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="hidden lg:flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
+            <Users className="w-3.5 h-3.5 text-[#087cf5] shrink-0" />
+            <select
+              aria-label="Filter by Counsellor"
+              value={selectedCounsellor}
+              onChange={(e) => handleHeaderCounsellorChange(e.target.value)}
+              className="bg-transparent text-[11.5px] font-semibold text-[#101d37] focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="ALL">All Counsellors ({students.length})</option>
+              {counsellors.map((c) => {
+                const cnt = students.filter(
+                  (st) => normalizeCounsellorName(st.counsellor).toLowerCase() === c.toLowerCase()
+                ).length;
+                return (
+                  <option key={c} value={c}>
+                    {c} ({cnt})
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
           <button
             type="button"
-            disabled
-            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087cf5]/40 text-white/80 text-[11.5px] font-semibold cursor-not-allowed"
+            onClick={onOpenRegisterModal}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#087cf5] hover:bg-blue-600 text-white text-[11.5px] font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add New Student</span>
+            <span className="hidden sm:inline">Add New Student</span>
+            <span className="sm:hidden">Add</span>
           </button>
 
           {/* Quick WhatsApp Support Center */}
@@ -317,9 +353,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
           <div className="relative">
             <button
               onClick={() => {
-                setShowNotifications(!showNotifications);
+                const opening = !showNotifications;
+                setShowNotifications(opening);
                 setShowCalendar(false);
                 setShowProfileMenu(false);
+                if (opening) void loadNotifications();
               }}
               title={`${unreadCount} Notifications`}
               className="relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
@@ -357,49 +395,56 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
                 </div>
 
                 <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                  {notificationsList.map((n) => {
-                    const Icon = n.icon;
-                    const isRead = readNotifications.includes(n.id);
-                    return (
-                      <div
-                        key={n.id}
-                        onClick={() =>
-                          handleNotificationClick(n.route, n.studentId, n.id)
-                        }
-                        className={`p-3 flex items-start gap-3 hover:bg-slate-50 transition-colors cursor-pointer ${
-                          isRead ? 'opacity-65' : ''
-                        }`}
-                      >
+                  {notificationsList.length === 0 ? (
+                    <div className="p-6 text-center text-[11.5px] text-slate-400">
+                      No pipeline activity updates yet.
+                    </div>
+                  ) : (
+                    notificationsList.map((n) => {
+                      const visual = getActivityVisual(n.category);
+                      const Icon = visual.icon;
+                      const isRead = readNotifications.includes(n.id);
+                      return (
                         <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${n.iconColor}`}
+                          key={n.id}
+                          onClick={() =>
+                            handleNotificationClick(n.route, n.studentId, n.id)
+                          }
+                          className={`p-3 flex items-start gap-3 hover:bg-slate-50 transition-colors cursor-pointer ${
+                            isRead ? 'opacity-65' : ''
+                          }`}
                         >
-                          <Icon className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[11.5px] font-bold text-slate-900 truncate">
-                              {n.title}
-                            </span>
-                            <span className="text-[10px] text-slate-400 shrink-0">
-                              {n.time}
-                            </span>
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${visual.iconColor}`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
                           </div>
-                          <p className="text-[11px] text-slate-600 leading-snug mt-0.5">
-                            {n.detail}
-                          </p>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11.5px] font-bold text-slate-900 truncate">
+                                {n.studentName} · {n.title}
+                              </span>
+                              <span className="text-[10px] text-slate-400 shrink-0">
+                                {formatRelativeActivityTime(n.timestampMs, n.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 leading-snug mt-0.5 line-clamp-2">
+                              {n.detail}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
 
                 <div className="p-2 border-t border-slate-100 text-center">
                   <button
                     onClick={() => {
                       setShowNotifications(false);
-                      navigate('tasks');
+                      navigate('activity-history');
                     }}
-                    className="text-[11px] font-bold text-[#087cf5] hover:underline flex items-center justify-center gap-1 mx-auto"
+                    className="text-[11px] font-bold text-[#087cf5] hover:underline flex items-center justify-center gap-1 mx-auto cursor-pointer"
                   >
                     <span>View all pipeline activities</span>
                     <ArrowRight className="w-3 h-3" />
@@ -436,7 +481,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
                     </p>
                   </div>
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
-                    4 Slots
+                    {calendarItems.length} Slots
                   </span>
                 </div>
 
@@ -544,6 +589,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenRegisterModal }) => {
                   <button
                     onClick={() => {
                       setShowProfileMenu(false);
+                      void refreshProfiles();
+                      void loadNotifications();
                       void resetDemoData();
                     }}
                     className="w-full px-3.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"

@@ -205,6 +205,29 @@ async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   return json.data as T;
 }
 
+export interface ActivityHistoryItem {
+  id: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  studentAvatar?: string | null;
+  title: string;
+  detail: string;
+  action: string;
+  field?: string | null;
+  operatorName: string;
+  portalRole: string;
+  category: 'offer' | 'lock' | 'applications' | 'docs' | 'approval' | 'shortlist' | 'final' | 'profile';
+  route: string;
+  source: 'timeline' | 'audit';
+  createdAt: string;
+  timestampMs: number;
+}
+
+export async function fetchUpgradActivityHistory(limit = 150): Promise<ActivityHistoryItem[]> {
+  return (await fetchJson<ActivityHistoryItem[]>(`/api/crm/activity-history?limit=${limit}`)) || [];
+}
+
 export async function fetchUpgradCommonProfiles(): Promise<CommonStudentProfile[]> {
   return (await fetchJson<CommonStudentProfile[]>('/api/crm/common-profiles')) || [];
 }
@@ -268,13 +291,15 @@ export async function addProfileTimelineActivity(
   upgradSection?: UpgradSectionKey
 ): Promise<CommonStudentProfile> {
   const actor = getUpgradActor();
-  return fetchJson<CommonStudentProfile>(
+  const updated = await fetchJson<CommonStudentProfile>(
     `/api/crm/common-profiles/${encodeURIComponent(id)}/timeline`,
     {
       method: 'POST',
       body: JSON.stringify({ action, details, upgradSection, _actor: actor }),
     }
   );
+  window.dispatchEvent(new Event('upgrad-data-changed'));
+  return updated;
 }
 
 export async function uploadStudentDocument(
@@ -346,9 +371,14 @@ export async function deleteApplicationRow(id: string, appId: string): Promise<C
   return updated;
 }
 
-export async function deleteOfficialDocument(id: string, docId: string): Promise<CommonStudentProfile> {
+export async function deleteOfficialDocument(
+  id: string,
+  docId: string,
+  upgradSection?: UpgradSectionKey
+): Promise<CommonStudentProfile> {
+  const query = upgradSection ? `?upgradSection=${encodeURIComponent(upgradSection)}` : '';
   const updated = await fetchJson<CommonStudentProfile>(
-    `/api/crm/common-profiles/${encodeURIComponent(id)}/official-documents/${encodeURIComponent(docId)}`,
+    `/api/crm/common-profiles/${encodeURIComponent(id)}/official-documents/${encodeURIComponent(docId)}${query}`,
     { method: 'DELETE' }
   );
   window.dispatchEvent(new Event('upgrad-data-changed'));

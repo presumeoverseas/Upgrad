@@ -92,6 +92,17 @@ export function usePersistedSelectedStudent<T extends { id: string }>(
     }
   }, [routeViewMode, wfSelected?.id, storageKey]);
 
+  useEffect(() => {
+    const onReset = () => {
+      setSelectedId('');
+      try {
+        sessionStorage.removeItem(storageKey);
+      } catch {}
+    };
+    window.addEventListener('upgrad-route-reset', onReset);
+    return () => window.removeEventListener('upgrad-route-reset', onReset);
+  }, [storageKey]);
+
   const setSelectedStudent = useCallback(
     (student: T | null) => {
       const nextId = student?.id || '';

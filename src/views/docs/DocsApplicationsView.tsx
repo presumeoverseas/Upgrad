@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -13,6 +14,7 @@ import {
   FileCheck,
   FileText,
   FolderOpen,
+  Lock,
   Plus,
   Receipt,
   Search,
@@ -24,6 +26,15 @@ import {
 import { ModalOverlay } from '../../components/common/ModalOverlay';
 import { StudentAvatar } from '../../components/common/StudentAvatar';
 import { CurrencyAmountInput } from '../../components/common/CurrencyAmountInput';
+import { CounsellorFilterHeader } from '../../components/common/CounsellorFilterHeader';
+import { matchesCounsellorFilter } from '../../constants/counsellors';
+import {
+  computeSectionCounts,
+  getSubmitApplicationsStatus,
+  SectionFilterKey,
+  SectionHeaderCards,
+  StudentDropToggleButton,
+} from '../../components/common/SectionHeaderCards';
 import {
   QuickRequestEditBadge,
   UpgradSectionLockBanner,
@@ -33,6 +44,7 @@ import { useDocsPortal } from '../../context/DocsPortalContext';
 import { useUpGradWorkflow } from '../../context/UpGradWorkflowContext';
 import { usePersistedSelectedStudent, useSessionState } from '../../hooks/useSessionState';
 import {
+  addProfileTimelineActivity,
   CommonStudentProfile,
   deleteApplicationRow,
   deleteOfficialDocument,
@@ -41,6 +53,7 @@ import {
   updateCommonProfileSection,
   uploadOfficialDocument,
 } from '../../services/presumeApi';
+import { isSubmittedApplicationStatus } from './DocsApplicationsProgressView';
 import {
   countryFlag,
   FIELD_LIMITS,
@@ -55,7 +68,11 @@ type AppStageStatus =
   | 'Docs Uploaded'
   | 'Submitted'
   | 'Under Review'
-  | 'Offer';
+  | 'Additional Docs Requested'
+  | 'Interview Scheduled'
+  | 'Waitlisted'
+  | 'Offer Letter Received'
+  | 'Rejected';
 
 interface ApplicationRow {
   id: string;
@@ -81,12 +98,16 @@ const STEP_LIST: Array<{ num: number; title: string; dbStatus: AppStageStatus }>
   { num: 3, title: 'Docs Uploaded', dbStatus: 'Docs Uploaded' },
   { num: 4, title: 'Submitted', dbStatus: 'Submitted' },
   { num: 5, title: 'Under Review', dbStatus: 'Under Review' },
-  { num: 6, title: 'Offer', dbStatus: 'Offer' },
+  { num: 6, title: 'Offer', dbStatus: 'Offer Letter Received' },
 ];
 
 function mapDbStatusToStep(raw?: string): { status: AppStageStatus; step: number } {
   const v = (raw || '').toLowerCase();
-  if (v.includes('offer') || v.includes('accept')) return { status: 'Offer', step: 6 };
+  if (v.includes('offer') || v.includes('accept')) return { status: 'Offer Letter Received', step: 6 };
+  if (v.includes('reject')) return { status: 'Rejected', step: 6 };
+  if (v.includes('waitlist')) return { status: 'Waitlisted', step: 5 };
+  if (v.includes('interview')) return { status: 'Interview Scheduled', step: 5 };
+  if (v.includes('additional')) return { status: 'Additional Docs Requested', step: 5 };
   if (v.includes('review') || v.includes('evaluat')) return { status: 'Under Review', step: 5 };
   if (v.includes('submit')) return { status: 'Submitted', step: 4 };
   if (v.includes('doc')) return { status: 'Docs Uploaded', step: 3 };
@@ -103,15 +124,21 @@ const readFileAsDataUrl = (file: File) =>
   });
 
 export const DocsApplicationsView: React.FC = () => {
-  const { students: allStudents, refreshProfiles } = useDocsPortal();
-  const { selectedStudent: wfSelected, routeViewMode } = useUpGradWorkflow();
+  const { students: allStudents, selectedCounsellor, refreshProfiles } = useDocsPortal();
+  const { selectedStudent: wfSelected, routeViewMode, navigate } = useUpGradWorkflow();
 
-  const [scope, setScope] = useSessionState<'stage' | 'all'>('upgrad_applications_scope_v1', 'stage');
-  const stageStudents = useMemo(
-    () => allStudents.filter((st) => Math.max(1, Number(st.stageNumber) || 1) === 5),
-    [allStudents]
+  const [statusFilter, setStatusFilter] = useState<SectionFilterKey>('all');
+  const counsellorStudents = useMemo(
+    () => allStudents.filter((st) => matchesCounsellorFilter(st, selectedCounsellor)),
+    [allStudents, selectedCounsellor]
   );
-  const students = scope === 'stage' ? stageStudents : allStudents.filter((st) => st.stageNumber <= 7);
+  const appCounts = useMemo(
+    () => computeSectionCounts(counsellorStudents, getSubmitApplicationsStatus),
+    [counsellorStudents]
+  );
+
+  const [showCloseNoMoreModal, setShowCloseNoMoreModal] = useState(false);
+  const [closingProfile, setClosingProfile] = useState(false);
 
   const [selectedStudent, setSelectedStudent] = usePersistedSelectedStudent(
     'applications',
@@ -202,6 +229,38 @@ export const DocsApplicationsView: React.FC = () => {
 
   const activeApp = apps.find((a) => a.id === selectedAppId) || apps[0] || null;
   const officialDocs = profile?.official_documents || [];
+  const submittedAppsCount = useMemo(
+    () => apps.filter((a) => isSubmittedApplicationStatus(a.rawStatus)).length,
+    [apps]
+  );
+
+  const handleCloseNoMoreApplications = async () => {
+    if (!selectedStudent || !isUnlocked || submittedAppsCount < 1) return;
+    setClosingProfile(true);
+    try {
+      await updateCommonProfileSection(
+        selectedStudent.id,
+        'profile',
+        { overall_status: 'Applications Closed' },
+        'applications'
+      );
+      await addProfileTimelineActivity(
+        selectedStudent.id,
+        'Applications Closed (No More Applications)',
+        `Closed in Submit Applications with ${submittedAppsCount} submitted application(s); tracked exclusively in Applications Progress.`,
+        'applications'
+      );
+      await refreshProfiles();
+      setShowCloseNoMoreModal(false);
+      const closedId = selectedStudent.id;
+      setSelectedStudent(null);
+      navigate('applications-progress', closedId);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not close profile for further applications.');
+    } finally {
+      setClosingProfile(false);
+    }
+  };
 
   const handleSaveApp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -290,38 +349,42 @@ export const DocsApplicationsView: React.FC = () => {
 
   const directoryStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return students.filter(
-      (st) =>
+    return counsellorStudents.filter((st) => {
+      if (statusFilter !== 'all' && getSubmitApplicationsStatus(st) !== statusFilter) return false;
+      return (
         !q ||
         st.name.toLowerCase().includes(q) ||
         st.studentId.toLowerCase().includes(q) ||
-        st.preferredCourse.toLowerCase().includes(q)
-    );
-  }, [students, search]);
+        st.preferredCourse.toLowerCase().includes(q) ||
+        (st.counsellor || '').toLowerCase().includes(q)
+      );
+    });
+  }, [counsellorStudents, search, statusFilter]);
+
+  useEffect(() => {
+    if (
+      selectedStudent &&
+      selectedCounsellor !== 'ALL' &&
+      !matchesCounsellorFilter(selectedStudent, selectedCounsellor)
+    ) {
+      setSelectedStudent(null);
+    }
+  }, [selectedCounsellor, selectedStudent, setSelectedStudent]);
 
   if (!selectedStudent) {
     return (
-      <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3 select-none">
-        <div className="bg-white border border-[#e5edf5] rounded-[8px] p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
-            <button
-              onClick={() => setScope('stage')}
-              className={`px-3 py-1.5 rounded-[5px] font-semibold cursor-pointer ${
-                scope === 'stage' ? 'bg-[#087cf5] text-white shadow-xs' : 'bg-slate-50 text-[#52627a]'
-              }`}
-            >
-              Stage 5 · Applications Queue ({stageStudents.length})
-            </button>
-            <button
-              onClick={() => setScope('all')}
-              className={`px-3 py-1.5 rounded-[5px] font-semibold cursor-pointer ${
-                scope === 'all' ? 'bg-[#087cf5] text-white shadow-xs' : 'bg-slate-50 text-[#52627a]'
-              }`}
-            >
-              All upGrad Profiles ({allStudents.filter((s) => s.stageNumber <= 7).length})
-            </button>
-          </div>
-        </div>
+      <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3 select-none">
+        <CounsellorFilterHeader students={allStudents} />
+
+        <SectionHeaderCards
+          totalLabel="Total Application Students"
+          doneLabel="Submitted"
+          pendingLabel="Pending"
+          droppedLabel="Dropped"
+          counts={appCounts}
+          activeFilter={statusFilter}
+          onSelectFilter={setStatusFilter}
+        />
 
         <div className="bg-white border border-[#e2e8f0] rounded-[10px] p-4 shadow-xs flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -329,7 +392,7 @@ export const DocsApplicationsView: React.FC = () => {
               <Send className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-[17px] font-bold text-[#101d37]">University Applications Submission</h2>
+              <h2 className="text-[17px] font-bold text-[#101d37]">Submit Applications</h2>
               <p className="text-[11.5px] text-slate-500 mt-0.5">
                 Track university portal lodgements, submission proofs, and application fee receipts.
               </p>
@@ -358,57 +421,88 @@ export const DocsApplicationsView: React.FC = () => {
               <tr>
                 <th className="py-2.5 px-3">#</th>
                 <th className="py-2.5 px-3">Student</th>
+                <th className="py-2.5 px-3">Counsellor</th>
                 <th className="py-2.5 px-3">Destination &amp; Course</th>
                 <th className="py-2.5 px-3">Applications</th>
+                <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3">Lock / Request Edit</th>
                 <th className="py-2.5 px-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {directoryStudents.map((st, idx) => (
-                <tr key={st.id} onClick={() => setSelectedStudent(st)} className="hover:bg-blue-50/30 cursor-pointer">
-                  <td className="py-3 px-3 text-slate-500">{idx + 1}</td>
-                  <td className="py-3 px-3">
-                    <div className="flex items-center gap-2.5">
-                      <StudentAvatar name={st.name} src={st.avatar} className="w-9 h-9 rounded-full border border-slate-200 text-[10px]" />
-                      <div>
-                        <div className="font-bold text-[#101d37]">{st.name}</div>
-                        <div className="text-[10px] text-slate-500">{st.studentId} · {st.phone}</div>
+              {directoryStudents.map((st, idx) => {
+                const appState = getSubmitApplicationsStatus(st);
+                return (
+                  <tr key={st.id} onClick={() => setSelectedStudent(st)} className="hover:bg-blue-50/30 cursor-pointer">
+                    <td className="py-3 px-3 text-slate-500">{idx + 1}</td>
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-2.5">
+                        <StudentAvatar name={st.name} src={st.avatar} className="w-9 h-9 rounded-full border border-slate-200 text-[10px]" />
+                        <div>
+                          <div className="font-bold text-[#101d37]">{st.name}</div>
+                          <div className="text-[10px] text-slate-500">{st.studentId} · {st.phone}</div>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="py-3 px-3">
-                    <div>{countryFlag(st.country)} {st.country}</div>
-                    <div className="text-[10px] text-slate-500">{st.preferredCourse}</div>
-                  </td>
-                  <td className="py-3 px-3 font-semibold text-[#087cf5]">{st.applications.length} filed</td>
-                  <td className="py-3 px-3" onClick={(e) => e.stopPropagation()}>
-                    <QuickRequestEditBadge
-                      studentId={st.id}
-                      studentName={st.name}
-                      section="applications"
-                      sectionLabel="Applications"
-                      lockState={st.upgradLocks?.applications}
-                      onRequested={() => void refreshProfiles()}
-                    />
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedStudent(st);
-                      }}
-                      className="px-2.5 py-1 rounded-[5px] bg-[#087cf5] hover:bg-[#006ee6] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      Open Applications <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="py-3 px-3">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-[#087cf5] border border-blue-200 text-[10px] font-bold whitespace-nowrap">
+                        {st.counsellor}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3">
+                      <div>{countryFlag(st.country)} {st.country}</div>
+                      <div className="text-[10px] text-slate-500">{st.preferredCourse}</div>
+                    </td>
+                    <td className="py-3 px-3 font-semibold text-[#087cf5]">{st.applications.length} filed</td>
+                    <td className="py-3 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                          appState === 'done'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : appState === 'dropped'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {appState === 'done' ? 'Submitted' : appState === 'dropped' ? 'Dropped' : 'Pending'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center gap-1.5">
+                        <QuickRequestEditBadge
+                          studentId={st.id}
+                          studentName={st.name}
+                          section="applications"
+                          sectionLabel="Applications"
+                          lockState={st.upgradLocks?.applications}
+                          onRequested={() => void refreshProfiles()}
+                        />
+                        <StudentDropToggleButton
+                          student={st}
+                          section="applications"
+                          restoreStatus="Applications"
+                          onUpdated={refreshProfiles}
+                        />
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedStudent(st);
+                        }}
+                        className="px-2.5 py-1 rounded-[5px] bg-[#087cf5] hover:bg-[#006ee6] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        Open Applications <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
               {directoryStudents.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400 text-[11.5px]">
-                    No upGrad students currently in Applications. Switch to "All upGrad Profiles" above to inspect others.
+                  <td colSpan={7} className="py-10 text-center text-slate-400 text-[11.5px]">
+                    No students match the selected filter.
                   </td>
                 </tr>
               )}
@@ -420,7 +514,7 @@ export const DocsApplicationsView: React.FC = () => {
   }
 
   return (
-    <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3 pb-8 select-none">
+    <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3 pb-8">
       {toast && (
         <div className="fixed top-16 right-5 z-[70] bg-[#07182c] text-white text-xs px-4 py-2.5 rounded-lg shadow-xl flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -434,7 +528,7 @@ export const DocsApplicationsView: React.FC = () => {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h2 className="text-[16px] font-bold text-[#101d37]">University Applications Submission</h2>
+            <h2 className="text-[16px] font-bold text-[#101d37]">Submit Applications</h2>
             <p className="text-[11px] text-slate-500">
               {selectedStudent.name} · {selectedStudent.studentId} · {countryFlag(selectedStudent.country)} {selectedStudent.country}
             </p>
@@ -462,13 +556,17 @@ export const DocsApplicationsView: React.FC = () => {
           >
             <Plus className="w-3.5 h-3.5" /> Add Application
           </button>
-          <button
-            type="button"
-            disabled
-            className="px-3 py-1.5 rounded-[6px] bg-slate-200 text-slate-400 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-not-allowed"
-          >
-            <span>Proceed to Offer Letters</span> <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          {submittedAppsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => navigate('applications-progress', selectedStudent.id)}
+              className="px-3 py-1.5 rounded-[6px] bg-blue-50 hover:bg-blue-100 text-[#087cf5] border border-blue-200 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Track in Applications Progress ({submittedAppsCount})</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -481,8 +579,8 @@ export const DocsApplicationsView: React.FC = () => {
         onRefresh={refreshLock}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
-        <div className="xl:col-span-8 space-y-3">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start min-w-0">
+        <div className="xl:col-span-8 min-w-0 w-full space-y-3">
           {/* Applications table */}
           <div className="bg-white border border-[#e2e8f0] rounded-[9px] shadow-xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
@@ -636,7 +734,7 @@ export const DocsApplicationsView: React.FC = () => {
         </div>
 
         {/* Right: 6-step pipeline */}
-        <div className="xl:col-span-4 space-y-3">
+        <div className="xl:col-span-4 min-w-0 w-full space-y-3">
           <div className="bg-white border border-[#e2e8f0] rounded-[9px] p-4 shadow-xs space-y-3">
             <h3 className="text-[13px] font-bold text-[#101d37] border-b border-slate-100 pb-2">
               Application Submission Stepper
@@ -676,6 +774,84 @@ export const DocsApplicationsView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Bottom Close Profile — No More Applications Bar */}
+      <div className="bg-white border border-slate-200 rounded-[10px] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h4 className="text-[13px] font-bold text-[#101d37]">
+            Done Submitting Applications for {selectedStudent.name}?
+          </h4>
+          <p className="text-[11.5px] text-slate-500 mt-0.5">
+            {submittedAppsCount === 0
+              ? 'Submit at least 1 university application above before closing this profile for new applications.'
+              : `${submittedAppsCount} application(s) submitted. Closing moves this student out of Submit Applications and tracks them solely in Applications Progress.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={!isUnlocked || submittedAppsCount < 1 || closingProfile}
+          onClick={() => setShowCloseNoMoreModal(true)}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-bold transition-colors shrink-0 ${
+            isUnlocked && submittedAppsCount >= 1
+              ? 'bg-slate-800 hover:bg-slate-900 text-white cursor-pointer'
+              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+          }`}
+        >
+          <Lock className="w-3.5 h-3.5" />
+          <span>Close Profile — No More Applications</span>
+        </button>
+      </div>
+
+      {showCloseNoMoreModal && (
+        <ModalOverlay className="fixed inset-0 z-[75] bg-slate-900/50 flex items-center justify-center p-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-slate-700" />
+                <h3 className="text-[14px] font-bold text-[#101d37]">
+                  Close Profile — No More Applications
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCloseNoMoreModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-2.5 text-[12.5px] text-slate-700">
+              <p>
+                Close <strong>{selectedStudent.name}</strong> in <strong>Submit Applications</strong>?
+              </p>
+              <p className="text-[11.5px] text-slate-500">
+                This removes the profile from the Submit Applications queue so no more applications are expected, and opens it exclusively in <strong>Applications Progress</strong> to track decisions for the {submittedAppsCount} submitted application(s).
+              </p>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={closingProfile}
+                onClick={() => setShowCloseNoMoreModal(false)}
+                className="px-3.5 py-1.5 border border-slate-300 bg-white rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={closingProfile}
+                onClick={handleCloseNoMoreApplications}
+                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {closingProfile ? 'Closing…' : 'Confirm Close Profile'}
+              </button>
+            </div>
+          </div>
+        </ModalOverlay>
+      )}
 
       {/* Add / Edit App Modal */}
       {showAppModal && isUnlocked && (

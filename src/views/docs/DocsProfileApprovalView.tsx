@@ -16,6 +16,15 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { StudentAvatar } from '../../components/common/StudentAvatar';
+import { CounsellorFilterHeader } from '../../components/common/CounsellorFilterHeader';
+import { matchesCounsellorFilter } from '../../constants/counsellors';
+import {
+  computeSectionCounts,
+  getApprovalStatus,
+  SectionFilterKey,
+  SectionHeaderCards,
+  StudentDropToggleButton,
+} from '../../components/common/SectionHeaderCards';
 import {
   QuickRequestEditBadge,
   UpgradSectionLockBanner,
@@ -47,21 +56,24 @@ const JOURNEY = [
   'Counselling',
   'Enrolled',
   'University Shortlisting',
-  'Profile Approval',
+  'Shortlisting Approval',
   'Documentation',
   'Application',
 ];
 
 export const DocsProfileApprovalView: React.FC = () => {
-  const { students: allStudents, refreshProfiles } = useDocsPortal();
+  const { students: allStudents, selectedCounsellor, refreshProfiles } = useDocsPortal();
   const { selectedStudent: wfSelected, routeViewMode } = useUpGradWorkflow();
 
-  const [scope, setScope] = useSessionState<'stage' | 'all'>('upgrad_approval_scope_v1', 'stage');
-  const stageStudents = useMemo(
-    () => allStudents.filter((st) => Math.max(1, Number(st.stageNumber) || 1) === 3),
-    [allStudents]
+  const [statusFilter, setStatusFilter] = useState<SectionFilterKey>('all');
+  const counsellorStudents = useMemo(
+    () => allStudents.filter((st) => matchesCounsellorFilter(st, selectedCounsellor)),
+    [allStudents, selectedCounsellor]
   );
-  const students = scope === 'stage' ? stageStudents : allStudents.filter((st) => st.stageNumber <= 7);
+  const approvalCounts = useMemo(
+    () => computeSectionCounts(counsellorStudents, getApprovalStatus),
+    [counsellorStudents]
+  );
 
   const [selectedStudent, setSelectedStudent] = usePersistedSelectedStudent(
     'approval',
@@ -77,6 +89,16 @@ export const DocsProfileApprovalView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      selectedStudent &&
+      selectedCounsellor !== 'ALL' &&
+      !matchesCounsellorFilter(selectedStudent, selectedCounsellor)
+    ) {
+      setSelectedStudent(null);
+    }
+  }, [selectedCounsellor, selectedStudent, setSelectedStudent]);
 
   const { lockState, isUnlocked, refreshLock } = useUpgradSectionLock(
     selectedStudent?.id,
@@ -215,33 +237,24 @@ export const DocsProfileApprovalView: React.FC = () => {
   // Directory
   if (!selectedStudent) {
     return (
-      <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3 select-none">
+      <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3 select-none">
         {toast && (
           <div className="fixed top-16 right-5 z-[60] bg-[#07182c] text-white text-xs px-4 py-2.5 rounded-lg shadow-xl">
             {toast}
           </div>
         )}
 
-        <div className="bg-white border border-[#e5edf5] rounded-[8px] p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
-            <button
-              onClick={() => setScope('stage')}
-              className={`px-3 py-1.5 rounded-[5px] font-semibold transition-colors cursor-pointer ${
-                scope === 'stage' ? 'bg-[#087cf5] text-white shadow-xs' : 'bg-slate-50 text-[#52627a] hover:bg-slate-100'
-              }`}
-            >
-              Stage 3 · Profile Approval Queue ({stageStudents.length})
-            </button>
-            <button
-              onClick={() => setScope('all')}
-              className={`px-3 py-1.5 rounded-[5px] font-semibold transition-colors cursor-pointer ${
-                scope === 'all' ? 'bg-[#087cf5] text-white shadow-xs' : 'bg-slate-50 text-[#52627a] hover:bg-slate-100'
-              }`}
-            >
-              All upGrad Profiles ({allStudents.filter((s) => s.stageNumber <= 7).length})
-            </button>
-          </div>
-        </div>
+        <CounsellorFilterHeader students={allStudents} />
+
+        <SectionHeaderCards
+          totalLabel="Total Approval Students"
+          doneLabel="Approval Done"
+          pendingLabel="Pending"
+          droppedLabel="Dropped"
+          counts={approvalCounts}
+          activeFilter={statusFilter}
+          onSelectFilter={setStatusFilter}
+        />
 
         <div className="bg-white border border-[#e2e8f0] rounded-[10px] p-4 shadow-xs flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -250,7 +263,7 @@ export const DocsProfileApprovalView: React.FC = () => {
             </div>
             <div>
               <h2 className="text-[17px] font-bold text-[#101d37] leading-tight">
-                Profile Approval for University Options
+                Shortlisting Approval for University Options
               </h2>
               <p className="text-[11.5px] text-slate-500 mt-0.5">
                 Review shortlisted university choices &amp; student approval status. Use Request Edit to request an Admin unlock.
@@ -258,8 +271,24 @@ export const DocsProfileApprovalView: React.FC = () => {
             </div>
           </div>
           <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-bold">
-            {students.length} student(s)
+            {counsellorStudents.filter((st) => {
+              if (statusFilter !== 'all' && getApprovalStatus(st) !== statusFilter) return false;
+              const q = search.trim().toLowerCase();
+              return !q || st.name.toLowerCase().includes(q) || st.studentId.toLowerCase().includes(q) || st.preferredCourse.toLowerCase().includes(q) || (st.counsellor || '').toLowerCase().includes(q);
+            }).length} student(s)
           </span>
+        </div>
+
+        <div className="bg-white border border-[#e2e8f0] rounded-[9px] p-2.5 shadow-xs">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search student by name, ID or course..."
+              className="w-full pl-9 pr-3 py-2 rounded-[7px] border border-[#e2e8f0] bg-[#f8fafc] text-[12px] outline-none focus:border-[#087cf5] focus:bg-white"
+            />
+          </div>
         </div>
 
         <div className="bg-white border border-[#e2e8f0] rounded-[9px] shadow-xs overflow-hidden">
@@ -268,60 +297,104 @@ export const DocsProfileApprovalView: React.FC = () => {
               <tr>
                 <th className="py-2.5 px-3">#</th>
                 <th className="py-2.5 px-3">Student</th>
-                <th className="py-2.5 px-3">Destination</th>
-                <th className="py-2.5 px-3">Course</th>
+                <th className="py-2.5 px-3">Counsellor</th>
+                <th className="py-2.5 px-3">Destination &amp; Course</th>
                 <th className="py-2.5 px-3">Intake</th>
+                <th className="py-2.5 px-3">Approval Status</th>
                 <th className="py-2.5 px-3">Lock / Request Edit</th>
                 <th className="py-2.5 px-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {students.map((st, index) => (
-                <tr
-                  key={st.id}
-                  onClick={() => setSelectedStudent(st)}
-                  className="hover:bg-emerald-50/30 cursor-pointer transition-colors"
-                >
-                  <td className="py-3 px-3 text-slate-500">{index + 1}</td>
-                  <td className="py-3 px-3">
-                    <div className="flex items-center gap-2.5">
-                      <StudentAvatar name={st.name} src={st.avatar} className="w-9 h-9 rounded-full border border-slate-200 text-[10px]" />
-                      <div>
-                        <div className="font-bold text-[#101d37]">{st.name}</div>
-                        <div className="text-[10px] text-slate-500">{st.studentId} · {st.phone}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 text-slate-600">{countryFlag(st.country)} {st.country}</td>
-                  <td className="py-3 px-3 text-slate-600">{st.preferredCourse}</td>
-                  <td className="py-3 px-3 text-slate-600">{st.intake}</td>
-                  <td className="py-3 px-3" onClick={(e) => e.stopPropagation()}>
-                    <QuickRequestEditBadge
-                      studentId={st.id}
-                      studentName={st.name}
-                      section="student_approval"
-                      sectionLabel="Profile Approval"
-                      lockState={st.upgradLocks?.student_approval}
-                      onRequested={() => void refreshProfiles()}
-                    />
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedStudent(st);
-                      }}
-                      className="px-2.5 py-1 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              {counsellorStudents
+                .filter((st) => {
+                  if (statusFilter !== 'all' && getApprovalStatus(st) !== statusFilter) return false;
+                  const q = search.trim().toLowerCase();
+                  return (
+                    !q ||
+                    st.name.toLowerCase().includes(q) ||
+                    st.studentId.toLowerCase().includes(q) ||
+                    st.preferredCourse.toLowerCase().includes(q) ||
+                    (st.counsellor || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((st, index) => {
+                  const status = getApprovalStatus(st);
+                  return (
+                    <tr
+                      key={st.id}
+                      onClick={() => setSelectedStudent(st)}
+                      className="hover:bg-emerald-50/30 cursor-pointer transition-colors"
                     >
-                      Open Approval <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {students.length === 0 && (
+                      <td className="py-3 px-3 text-slate-500">{index + 1}</td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-2.5">
+                          <StudentAvatar name={st.name} src={st.avatar} className="w-9 h-9 rounded-full border border-slate-200 text-[10px]" />
+                          <div>
+                            <div className="font-bold text-[#101d37]">{st.name}</div>
+                            <div className="text-[10px] text-slate-500">{st.studentId} · {st.phone}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-[#087cf5] border border-blue-200 text-[10px] font-bold whitespace-nowrap">
+                          {st.counsellor}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="text-[#101d37] font-medium">{countryFlag(st.country)} {st.country}</div>
+                        <div className="text-[10px] text-slate-500">{st.preferredCourse}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600">{st.intake}</td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                            status === 'done'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : status === 'dropped'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {status === 'done' ? 'Approved' : status === 'dropped' ? 'Dropped' : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1.5">
+                          <QuickRequestEditBadge
+                            studentId={st.id}
+                            studentName={st.name}
+                            section="student_approval"
+                            sectionLabel="Shortlisting Approval"
+                            lockState={st.upgradLocks?.student_approval}
+                            onRequested={() => void refreshProfiles()}
+                          />
+                          <StudentDropToggleButton
+                            student={st}
+                            section="student_approval"
+                            restoreStatus="Approval"
+                            onUpdated={refreshProfiles}
+                          />
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedStudent(st);
+                          }}
+                          className="px-2.5 py-1 rounded-[5px] bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          Open Approval <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              {allStudents.filter((st) => statusFilter === 'all' || getApprovalStatus(st) === statusFilter).length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400 text-[11.5px]">
-                    No upGrad students currently in Profile Approval.
+                    No students match the selected filter.
                   </td>
                 </tr>
               )}
@@ -333,7 +406,7 @@ export const DocsProfileApprovalView: React.FC = () => {
   }
 
   return (
-    <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3 pb-8 select-none">
+    <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3 pb-8 select-none">
       {toast && (
         <div className="fixed top-16 right-5 z-[70] bg-[#07182c] text-white text-xs px-4 py-2.5 rounded-lg shadow-xl flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" /> {toast}
@@ -346,10 +419,10 @@ export const DocsProfileApprovalView: React.FC = () => {
             onClick={() => setSelectedStudent(null)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[#e2e8f0] bg-white hover:bg-slate-50 text-[11.5px] font-semibold text-[#101d37] cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to Profile Approval Directory
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Shortlisting Approval Directory
           </button>
           <span className="text-[11px] text-slate-500 hidden sm:flex items-center gap-1">
-            Home <ChevronRight className="w-3 h-3" /> Profile Approval <ChevronRight className="w-3 h-3" />
+            Home <ChevronRight className="w-3 h-3" /> Shortlisting Approval <ChevronRight className="w-3 h-3" />
             <span className="font-semibold text-[#101d37]">{selectedStudent.name}</span>
           </span>
         </div>
@@ -360,7 +433,7 @@ export const DocsProfileApprovalView: React.FC = () => {
         studentId={selectedStudent.id}
         studentName={selectedStudent.name}
         section="student_approval"
-        sectionLabel="Profile Approval"
+        sectionLabel="Shortlisting Approval"
         lockState={lockState}
         onRefresh={refreshLock}
       />
@@ -403,11 +476,11 @@ export const DocsProfileApprovalView: React.FC = () => {
         <div className="mt-4 pt-3 border-t border-slate-100">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold text-[#101d37]">Student Journey</span>
-            <span className="text-[10px] text-slate-500">Current: Profile Approval</span>
+            <span className="text-[10px] text-slate-500">Current: Shortlisting Approval</span>
           </div>
           <div className="flex flex-wrap items-center gap-1">
             {JOURNEY.map((step, index) => {
-              const currentIndex = JOURNEY.indexOf('Profile Approval');
+              const currentIndex = JOURNEY.indexOf('Shortlisting Approval');
               const done = index < currentIndex;
               const active = index === currentIndex;
               return (
@@ -427,7 +500,7 @@ export const DocsProfileApprovalView: React.FC = () => {
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(175px,1fr))] gap-2.5">
         {[
           { label: 'Recommended Universities', value: rows.length, icon: GraduationCap, tone: 'bg-blue-50 text-[#087cf5] border-blue-200' },
           { label: 'Selected by Student', value: selectedRows.length, icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -449,8 +522,8 @@ export const DocsProfileApprovalView: React.FC = () => {
         })}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
-        <div className="xl:col-span-8 space-y-3">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start min-w-0">
+        <div className="xl:col-span-8 min-w-0 w-full space-y-3">
           <div className="bg-white border border-[#e2e8f0] rounded-[9px] shadow-xs overflow-hidden">
             <div className="p-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 text-[11px] font-semibold">
@@ -572,11 +645,11 @@ export const DocsProfileApprovalView: React.FC = () => {
         </div>
 
         {/* Decision summary */}
-        <div className="xl:col-span-4 space-y-3">
+        <div className="xl:col-span-4 min-w-0 w-full space-y-3">
           <div className="bg-white border border-[#e2e8f0] rounded-[9px] p-3.5 shadow-xs space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-[12.5px] font-bold text-[#101d37] flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4 text-emerald-600" /> Profile Approval Summary
+                <UserCheck className="w-4 h-4 text-emerald-600" /> Shortlisting Approval Summary
               </h3>
               <span className={`px-2 py-0.5 rounded-full border text-[9px] font-bold ${
                 selectedRows.length > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'

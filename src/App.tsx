@@ -4,12 +4,15 @@ import { DocsPortalProvider } from './context/DocsPortalContext';
 import { LoginView } from './views/LoginView';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
+import { RegisterStudentModal } from './components/modals/RegisterStudentModal';
 import { DocsDashboardView } from './views/docs/DocsDashboardView';
 import { DocsMyStudentsView } from './views/docs/DocsMyStudentsView';
 import { DocsUniversityShortlistingView } from './views/docs/DocsUniversityShortlistingView';
 import { DocsProfileApprovalView } from './views/docs/DocsProfileApprovalView';
 import { DocsDocumentationView } from './views/docs/DocsDocumentationView';
 import { DocsApplicationsView } from './views/docs/DocsApplicationsView';
+import { DocsApplicationsProgressView } from './views/docs/DocsApplicationsProgressView';
+import { DocsActivityHistoryView } from './views/docs/DocsActivityHistoryView';
 import { DocsOfferLettersView } from './views/docs/DocsOfferLettersView';
 import { DocsFinalUniversityView } from './views/docs/DocsFinalUniversityView';
 import { DocsFinancePaymentsView } from './views/docs/DocsFinancePaymentsView';
@@ -26,8 +29,9 @@ import {
 } from './views/WorkflowStageViews';
 
 const AppContent: React.FC = () => {
-  const { isAuthenticated, currentRoute } = useUpGradWorkflow();
-  const [, setShowRegisterModal] = useState(false);
+  const { isAuthenticated, currentRoute, routeRevision } = useUpGradWorkflow();
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Dedicated Login Window if not authenticated
   if (!isAuthenticated) {
@@ -36,25 +40,34 @@ const AppContent: React.FC = () => {
 
   return (
     <DocsPortalProvider enabled={isAuthenticated}>
-      <div className="min-h-screen bg-[#f4f8fc] flex font-sans antialiased text-[#101d37]">
-        {/* 1. Left Navigation Sidebar */}
-        <Sidebar onOpenRegisterModal={() => setShowRegisterModal(true)} />
+      <div className="min-h-screen w-full bg-[#f4f8fc] flex font-sans antialiased text-[#101d37] overflow-x-clip">
+        {/* 1. Left Navigation Sidebar (sticky on md+, slide-over drawer on narrow screens) */}
+        <Sidebar
+          onOpenRegisterModal={() => setShowRegisterModal(true)}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+        />
 
-        {/* 2. Main Workstation Area */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        {/* 2. Main Workstation Area (fluid width from 80% to 150% zoom) */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-screen w-full">
           {/* Top Header */}
-          <Header onOpenRegisterModal={() => setShowRegisterModal(true)} />
+          <Header
+            onOpenRegisterModal={() => setShowRegisterModal(true)}
+            onOpenMobileMenu={() => setMobileSidebarOpen(true)}
+          />
 
           {/* Dynamic Route View */}
-          <main className="flex-1 pb-12 overflow-y-auto">
+          <main key={`${currentRoute}-${routeRevision}`} className="flex-1 w-full min-w-0 pb-10">
             {currentRoute === 'dashboard' && <DocsDashboardView />}
-            {currentRoute === 'students' && <DocsMyStudentsView />}
+            {currentRoute === 'students' && <DocsMyStudentsView mode="total" />}
+            {currentRoute === 'enrolled-students' && <DocsMyStudentsView mode="enrolled" />}
             {(currentRoute === 'shortlisting' || currentRoute === 'university-shortlisting') && (
               <DocsUniversityShortlistingView />
             )}
             {currentRoute === 'student-approval' && <DocsProfileApprovalView />}
             {currentRoute === 'documentation' && <DocsDocumentationView />}
             {currentRoute === 'applications' && <DocsApplicationsView />}
+            {currentRoute === 'applications-progress' && <DocsApplicationsProgressView />}
             {currentRoute === 'offer-letters' && <DocsOfferLettersView />}
             {currentRoute === 'final-university' && <DocsFinalUniversityView />}
             {currentRoute === 'scholarship' && <ScholarshipView />}
@@ -64,6 +77,7 @@ const AppContent: React.FC = () => {
             {currentRoute === 'pre-departure' && <PreDepartureView />}
             {currentRoute === 'tasks' && <TasksView />}
             {currentRoute === 'communication' && <CommunicationView />}
+            {currentRoute === 'activity-history' && <DocsActivityHistoryView />}
             {currentRoute === 'reports' && <ReportsView />}
             {(currentRoute === 'finance' || currentRoute === 'finance-payments') && (
               <DocsFinancePaymentsView />
@@ -72,6 +86,11 @@ const AppContent: React.FC = () => {
           </main>
         </div>
       </div>
+
+      <RegisterStudentModal
+        isOpen={showRegisterModal}
+        onClose={() => setShowRegisterModal(false)}
+      />
     </DocsPortalProvider>
   );
 };

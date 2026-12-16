@@ -1,20 +1,32 @@
-import React from 'react';
-import { Settings, User, Database, FolderOpen, RefreshCw } from 'lucide-react';
+import React, { useState } from 'react';
+import { Settings, User, CheckCircle2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useUpGradWorkflow } from '../context/UpGradWorkflowContext';
+import { useDocsPortal } from '../context/DocsPortalContext';
 
 export const SettingsView: React.FC = () => {
-  const { currentUser, storageConfig, refreshData } = useUpGradWorkflow();
+  const { currentUser, refreshData } = useUpGradWorkflow();
+  const { students, refreshProfiles } = useDocsPortal();
+  const [syncing, setSyncing] = useState(false);
+
+  const handleRefreshAll = async () => {
+    setSyncing(true);
+    try {
+      await Promise.all([refreshProfiles(), refreshData()]);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
-    <div className="p-4 sm:p-6 space-y-4 max-w-[1580px] mx-auto select-none">
+    <div className="p-3 sm:p-5 w-full min-w-0 space-y-4 select-none">
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-5">
         <div>
           <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
             <Settings className="w-5 h-5 text-[#e21b22]" />
-            <span>Portal Settings &amp; Disk Storage Configuration</span>
+            <span>Portal Settings &amp; Account</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Inspect active CRMDATA SQLite disk paths configured via <code className="px-1 py-0.5 rounded bg-slate-100">.env</code>
+            View your active portal account and refresh synced student pipeline records.
           </p>
         </div>
 
@@ -33,28 +45,28 @@ export const SettingsView: React.FC = () => {
 
           <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
             <div className="font-bold text-slate-800 flex items-center gap-2">
-              <Database className="w-4 h-4 text-slate-600" />
-              <span>CRMDATA Disk Storage (.env: CRM_DATA_DIR)</span>
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <span>Portal Connection &amp; Sync</span>
             </div>
-            {storageConfig ? (
-              <div className="text-slate-600 space-y-1 font-mono text-[11px] break-all">
-                <div><span className="font-sans font-semibold text-slate-700">CRMDATA Root:</span> {storageConfig.crmDataDir}</div>
-                <div><span className="font-sans font-semibold text-slate-700">Student Profiles:</span> {storageConfig.studentProfileDir}</div>
-                <div><span className="font-sans font-semibold text-slate-700">Shared Leads DB:</span> {storageConfig.leadDbPath}</div>
-                <div><span className="font-sans font-semibold text-slate-700">Website Users DB:</span> {storageConfig.usersDbPath}</div>
+            <div className="text-slate-600 space-y-1">
+              <div className="flex items-center gap-1.5">
+                <span>Status:</span>
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Connected
+                </span>
               </div>
-            ) : (
-              <p className="text-slate-500 flex items-center gap-1.5">
-                <FolderOpen className="w-4 h-4" />
-                <span>Configure CRM_DATA_DIR in .env to set disk storage path.</span>
-              </p>
-            )}
+              <div>
+                Active Student Profiles: <strong className="text-slate-800">{students.length}</strong>
+              </div>
+            </div>
             <button
-              onClick={() => void refreshData()}
-              className="mt-2 px-3 py-1.5 rounded-lg bg-[#087cf5] text-white font-bold hover:bg-[#066ee0] inline-flex items-center gap-1.5 cursor-pointer"
+              type="button"
+              disabled={syncing}
+              onClick={() => void handleRefreshAll()}
+              className="mt-2 px-3 py-1.5 rounded-lg bg-[#087cf5] text-white font-bold hover:bg-[#066ee0] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Sync Data from CRMDATA Disk</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              <span>{syncing ? 'Syncing…' : 'Sync Portal Data'}</span>
             </button>
           </div>
         </div>

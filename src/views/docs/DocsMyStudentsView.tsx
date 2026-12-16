@@ -1,22 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  CheckCircle2,
-  Clock,
   Edit2,
   Inbox,
   Mail,
   Phone,
   Search,
-  ShieldCheck,
-  Users,
 } from 'lucide-react';
 import {
   DocsStudentRecord,
+  fetchUpgradFinanceBatches,
   updateCommonProfileSection,
 } from '../../services/presumeApi';
+import {
+  computeSectionCounts,
+  isStudentDropped,
+  SectionFilterKey,
+  SectionHeaderCards,
+  StudentDropToggleButton,
+} from '../../components/common/SectionHeaderCards';
 import { useDocsPortal } from '../../context/DocsPortalContext';
 import { useUpGradWorkflow } from '../../context/UpGradWorkflowContext';
 import { usePersistedSelectedStudent, useSessionState } from '../../hooks/useSessionState';
@@ -30,7 +34,6 @@ import {
   batchLabel,
   countryFlag,
   getConsultancyTheme,
-  groupByUpgradBatch,
 } from '../../utils/docsHelpers';
 import { ProfileEditField, ProfileEditModal } from '../../components/modals/ProfileEditModal';
 
@@ -46,16 +49,78 @@ const statusTone = (status: string) => {
 
 const isApproved = (status?: string) => /approv|verif/i.test(status || '');
 
-export const DocsMyStudentsView: React.FC = () => {
-  const { students, batchOptions, refreshProfiles } = useDocsPortal();
-  const { navigate } = useUpGradWorkflow();
+function classifyStudentPaymentOrDrop(
+  st: DocsStudentRecord,
+  paidBatches: Set<number>
+): 'done' | 'pending' | 'dropped' {
+  if (isStudentDropped(st)) return 'dropped';
+  const appr = st.rawProfile?.approval;
+  if (appr) {
+    const schedule = String(appr.payment_schedule || '').toLowerCase();
+    const balanceRaw = String(appr.balance ?? '').trim();
+    const paidRaw = String(appr.amount_paid ?? '').trim();
+    const balanceNum = balanceRaw ? Number(balanceRaw.replace(/[^0-9.]/g, '')) : NaN;
+    const paidNum = paidRaw ? Number(paidRaw.replace(/[^0-9.]/g, '')) : 0;
 
-  const [scope, setScope] = useSessionState<'all' | 'stage1'>('upgrad_students_scope_v1', 'all');
+    if (Number.isFinite(balanceNum) && balanceNum > 0) return 'pending';
+    if (
+      /fully paid|paid|settled|received/i.test(schedule) ||
+      (Number.isFinite(balanceNum) && balanceNum === 0 && paidNum > 0)
+    ) {
+      return 'done';
+    }
+  }
+  if (st.batchNumber != null && paidBatches.has(Number(st.batchNumber))) {
+    return 'done';
+  }
+  return 'pending';
+}
+
+export const DocsMyStudentsView: React.FC<{ mode?: 'total' | 'enrolled' }> = ({
+  mode = 'total',
+}) => {
+  const { students: allStudents, batchOptions, refreshProfiles } = useDocsPortal();
+  const { navigate } = useUpGradWorkflow();
+  const isEnrolledMode = mode === 'enrolled';
+
+  const students = useMemo(
+    () =>
+      isEnrolledMode
+        ? allStudents.filter((st) => Boolean(st.isEnrolled))
+        : allStudents,
+    [allStudents, isEnrolledMode]
+  );
+
+  const [selectedBatch, setSelectedBatch] = useSessionState<string>('upgrad_students_batch_v1', 'all');
+  const [statusFilter, setStatusFilter] = useState<SectionFilterKey>('all');
+  const [paidBatches, setPaidBatches] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState('');
   const [country, setCountry] = useSessionState('upgrad_students_country_v1', 'All');
   const [stage, setStage] = useSessionState('upgrad_students_stage_v1', 'All');
   const [selectedStudent, setSelectedStudent] = usePersistedSelectedStudent('students', students);
   const [editModalOpen, setEditModalOpen] = useState(false);
+
+  const loadBatchPayments = useCallback(async () => {
+    try {
+      const fin = await fetchUpgradFinanceBatches();
+      const paid = new Set<number>();
+      for (const s of fin.statuses || []) {
+        if (/paid|received|settled/i.test(String(s.status || ''))) {
+          paid.add(Number(s.batchNumber));
+        }
+      }
+      setPaidBatches(paid);
+    } catch {
+      // Keep prior paid batch state on error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBatchPayments();
+    const onRefresh = () => void loadBatchPayments();
+    window.addEventListener('upgrad-data-changed', onRefresh);
+    return () => window.removeEventListener('upgrad-data-changed', onRefresh);
+  }, [loadBatchPayments]);
 
   const activeStudent = useMemo(
     () =>
@@ -70,27 +135,56 @@ export const DocsMyStudentsView: React.FC = () => {
     'enrolled'
   );
 
-  const baseStudents = useMemo(() => {
-    const upToFinal = students.filter((st) => Math.max(1, Number(st.stageNumber) || 1) <= 7);
-    if (scope === 'stage1') {
-      return upToFinal.filter((st) => (st.stageNumber || 1) === 1);
-    }
-    return upToFinal;
-  }, [students, scope]);
+  const baseStudents = students;
+
+  const batchTabs = useMemo(() => {
+    const nums = Array.from(
+      new Set([
+        ...batchOptions.map((b) => Number(b.batchNumber)),
+        ...baseStudents.map((st) => Number(st.batchNumber)).filter((n) => Number.isInteger(n) && n >= 1),
+      ])
+    ).sort((a, b) => a - b);
+
+    return nums.map((num) => ({
+      num,
+      label: batchLabel(num, batchOptions),
+      count: baseStudents.filter((st) => Number(st.batchNumber) === num).length,
+    }));
+  }, [batchOptions, baseStudents]);
+
+  const batchFilteredStudents = useMemo(() => {
+    if (selectedBatch === 'all') return baseStudents;
+    const bNum = Number(selectedBatch);
+    return baseStudents.filter((st) => Number(st.batchNumber) === bNum);
+  }, [baseStudents, selectedBatch]);
 
   const countries = useMemo(
-    () => Array.from(new Set(baseStudents.map((st) => st.country).filter(Boolean))).sort(),
-    [baseStudents]
+    () => Array.from(new Set(batchFilteredStudents.map((st) => st.country).filter(Boolean))).sort(),
+    [batchFilteredStudents]
   );
 
   const stages = useMemo(
-    () => Array.from(new Set(baseStudents.map((st) => st.currentStage).filter(Boolean))).sort(),
-    [baseStudents]
+    () => Array.from(new Set(batchFilteredStudents.map((st) => st.currentStage).filter(Boolean))).sort(),
+    [batchFilteredStudents]
+  );
+
+  const paymentCounts = useMemo(
+    () =>
+      computeSectionCounts(batchFilteredStudents, (st) =>
+        classifyStudentPaymentOrDrop(st, paidBatches)
+      ),
+    [batchFilteredStudents, paidBatches]
   );
 
   const filtered = useMemo(
     () =>
-      baseStudents.filter((st) => {
+      batchFilteredStudents.filter((st) => {
+        if (
+          statusFilter !== 'all' &&
+          classifyStudentPaymentOrDrop(st, paidBatches) !== statusFilter
+        ) {
+          return false;
+        }
         const q = search.trim().toLowerCase();
         const matchesSearch =
           !q ||
@@ -104,18 +198,8 @@ export const DocsMyStudentsView: React.FC = () => {
         const matchesStage = stage === 'All' || st.currentStage === stage;
         return matchesSearch && matchesCountry && matchesStage;
       }),
-    [baseStudents, search, country, stage]
+    [batchFilteredStudents, statusFilter, paidBatches, search, country, stage]
   );
-
-  const stats = useMemo(() => {
-    const total = baseStudents.length;
-    const completed = baseStudents.filter((st) => st.stageNumber >= 5).length;
-    const inProgress = total - completed;
-    const withUploads = baseStudents.filter((st) =>
-      (st.documents || []).some((d) => !/pending/i.test(d.status || ''))
-    ).length;
-    return { total, completed, inProgress, withUploads };
-  }, [baseStudents]);
 
   const docProgress = (st: DocsStudentRecord) => {
     const docs = st.documents || [];
@@ -151,7 +235,7 @@ export const DocsMyStudentsView: React.FC = () => {
   if (activeStudent) {
     const raw = activeStudent.rawProfile;
     return (
-      <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3.5">
+      <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
@@ -159,7 +243,9 @@ export const DocsMyStudentsView: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[#e2e8f0] bg-white hover:bg-slate-50 text-[11.5px] font-semibold text-[#101d37] cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to My Students</span>
+            <span>
+              Back to {isEnrolledMode ? 'Total Enrolled Students' : 'Total Students'}
+            </span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -188,7 +274,7 @@ export const DocsMyStudentsView: React.FC = () => {
           studentId={activeStudent.id}
           studentName={activeStudent.name}
           section="enrolled"
-          sectionLabel="My Students (Enrolled)"
+          sectionLabel={isEnrolledMode ? 'Total Enrolled Students' : 'Total Students'}
           lockState={lockState}
           onRefresh={refreshLock}
         />
@@ -315,76 +401,60 @@ export const DocsMyStudentsView: React.FC = () => {
   }
 
   return (
-    <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3.5 select-none">
-      {/* Header / Scope Toggle */}
+    <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3.5 select-none">
+      {/* Header / Batch Switcher + Scope Toggle */}
       <div className="bg-white border border-[#e5edf5] rounded-[8px] p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
           <button
-            onClick={() => setScope('all')}
+            type="button"
+            onClick={() => setSelectedBatch('all')}
             className={`px-3 py-1.5 rounded-[5px] font-semibold transition-colors cursor-pointer ${
-              scope === 'all'
+              selectedBatch === 'all'
                 ? 'bg-[#087cf5] text-white shadow-xs'
                 : 'bg-slate-50 text-[#52627a] hover:bg-slate-100 hover:text-[#101d37]'
             }`}
           >
-            All upGrad Profiles ({students.filter((st) => st.stageNumber <= 7).length})
+            {isEnrolledMode ? 'All Enrolled' : 'All Students'} ({baseStudents.length})
           </button>
-          <button
-            onClick={() => setScope('stage1')}
-            className={`px-3 py-1.5 rounded-[5px] font-semibold transition-colors cursor-pointer ${
-              scope === 'stage1'
-                ? 'bg-[#087cf5] text-white shadow-xs'
-                : 'bg-slate-50 text-[#52627a] hover:bg-slate-100 hover:text-[#101d37]'
-            }`}
-          >
-            Stage 1 · New &amp; Enrolled ({students.filter((st) => (st.stageNumber || 1) === 1).length})
-          </button>
+          {batchTabs.map((b) => {
+            const active = selectedBatch === String(b.num);
+            return (
+              <button
+                key={b.num}
+                type="button"
+                onClick={() => setSelectedBatch(String(b.num))}
+                className={`px-3 py-1.5 rounded-[5px] font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#087cf5] text-white shadow-xs'
+                    : 'bg-slate-50 text-[#52627a] hover:bg-slate-100 hover:text-[#101d37]'
+                }`}
+              >
+                {b.label} ({b.count})
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-100 text-rose-800 border-rose-200">
             upGrad
           </span>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="bg-blue-50/70 border border-blue-200 rounded-[9px] p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700">Total upGrad</span>
-            <Users className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-2xl font-black text-[#101d37] mt-1">{stats.total}</div>
-          <p className="text-[10.5px] text-blue-700/80 mt-0.5">All upGrad-registered profiles</p>
-        </div>
-        <div className="bg-amber-50/70 border border-amber-200 rounded-[9px] p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">In Progress</span>
-            <Clock className="w-4 h-4 text-amber-600" />
-          </div>
-          <div className="text-2xl font-black text-[#101d37] mt-1">{stats.inProgress}</div>
-          <p className="text-[10.5px] text-amber-700/80 mt-0.5">Shortlisting &amp; Verification</p>
-        </div>
-        <div className="bg-emerald-50/70 border border-emerald-200 rounded-[9px] p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">With Uploads</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black text-[#101d37] mt-1">{stats.withUploads}</div>
-          <p className="text-[10.5px] text-emerald-700/80 mt-0.5">At least one document received</p>
-        </div>
-        <div className="bg-violet-50/70 border border-violet-200 rounded-[9px] p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-violet-700">Completion</span>
-            <ShieldCheck className="w-4 h-4 text-violet-600" />
-          </div>
-          <div className="text-2xl font-black text-[#101d37] mt-1">
-            {stats.total ? Math.round((stats.completed / stats.total) * 100) : 0}%
-          </div>
-          <p className="text-[10.5px] text-violet-700/80 mt-0.5">Dossiers forwarded to Application</p>
-        </div>
-      </div>
+      {/* KPI Filter Cards */}
+      <SectionHeaderCards
+        totalLabel={isEnrolledMode ? 'Total Enrolled Students' : 'Total Students'}
+        doneLabel="Payments Received"
+        pendingLabel="Payments Pending"
+        droppedLabel="Dropped"
+        doneHint="Payment Received"
+        pendingHint="Payment Pending"
+        droppedHint="Dropped / Inactive"
+        counts={paymentCounts}
+        activeFilter={statusFilter}
+        onSelectFilter={setStatusFilter}
+      />
 
       {/* Filters Bar */}
       <div className="bg-white border border-[#e2e8f0] rounded-[9px] p-2.5 shadow-xs flex flex-wrap items-center gap-2">
@@ -432,145 +502,147 @@ export const DocsMyStudentsView: React.FC = () => {
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-[#f8fafc] border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
               <tr>
-                <th className="py-2.5 px-3">#</th>
-                <th className="py-2.5 px-3">Student &amp; File ID</th>
-                <th className="py-2.5 px-3">Consultancy</th>
-                <th className="py-2.5 px-3">Destination &amp; University</th>
-                <th className="py-2.5 px-3">Program</th>
-                <th className="py-2.5 px-3">Document Health</th>
-                <th className="py-2.5 px-3">Current Stage</th>
-                <th className="py-2.5 px-3">Lock / Request Edit</th>
-                <th className="py-2.5 px-3 text-right">Action</th>
+                <th className="py-2.5 px-2.5 w-8">#</th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Student &amp; File ID</th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Consultancy</th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Destination &amp; University</th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Program</th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Document Health</th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Current Stage</th>
+                <th className="py-2.5 px-2.5 whitespace-nowrap">Lock / Request Edit</th>
+                <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length > 0 ? (
-                groupByUpgradBatch(filtered)
-                  .filter((group) => group.students.length > 0)
-                  .map((group) => (
-                    <React.Fragment key={group.batch ?? 'unassigned'}>
-                      <tr className="bg-blue-50">
-                        <th colSpan={9} className="px-3 py-2 text-blue-900">
-                          {batchLabel(group.batch, batchOptions)} · {group.students.length} students
-                        </th>
-                      </tr>
-                      {group.students.map((st, idx) => {
-                        const progress = docProgress(st);
-                        const cTheme = getConsultancyTheme('upGrad');
-                        return (
-                          <tr
-                            key={st.id}
-                            onClick={() => openStudentAtStage(st)}
-                            className="hover:bg-violet-50/40 cursor-pointer transition-colors group"
+                filtered.map((st, idx) => {
+                  const progress = docProgress(st);
+                  const cTheme = getConsultancyTheme('upGrad');
+                  return (
+                    <tr
+                      key={st.id}
+                      onClick={() => openStudentAtStage(st)}
+                      className="hover:bg-violet-50/40 cursor-pointer transition-colors group"
+                    >
+                      <td className="py-2.5 px-2.5 align-middle text-[#64748b]">{idx + 1}</td>
+                      <td className="py-2.5 px-2.5 align-middle min-w-[175px]">
+                        <div className="flex items-center gap-2">
+                          <StudentAvatar
+                            name={st.name}
+                            src={st.avatar}
+                            className="w-8 h-8 aspect-square rounded-full object-cover border border-slate-200 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#101d37] group-hover:text-violet-700 transition-colors whitespace-nowrap">
+                              {st.name}
+                            </div>
+                            <div className="text-[10px] text-[#64748b] font-medium whitespace-nowrap">
+                              ID: <span className="font-semibold text-slate-700">{st.studentId}</span>
+                              {st.leadId ? ` • ${st.leadId}` : ''}
+                            </div>
+                            <div className="text-[10px] text-[#64748b] whitespace-nowrap">{st.phone}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5 align-middle whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${cTheme.pill}`}
                           >
-                            <td className="py-3 px-3 text-[#64748b]">{idx + 1}</td>
-                            <td className="py-3 px-3">
-                              <div className="flex items-center gap-2.5">
-                                <StudentAvatar
-                                  name={st.name}
-                                  src={st.avatar}
-                                  className="w-9 h-9 aspect-square rounded-full object-cover border border-slate-200 shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <div className="font-bold text-[#101d37] group-hover:text-violet-700 transition-colors">
-                                    {st.name}
-                                  </div>
-                                  <div className="text-[10px] text-[#64748b] font-medium">
-                                    ID: <span className="font-semibold text-slate-700">{st.studentId}</span>
-                                    {st.leadId ? ` • ${st.leadId}` : ''}
-                                  </div>
-                                  <div className="text-[10px] text-[#64748b]">{st.phone}</div>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-3 px-3">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${cTheme.pill}`}
-                              >
-                                <Building2 className="w-3 h-3 shrink-0" />
-                                <span>upGrad</span>
-                              </span>
-                            </td>
-                            <td className="py-3 px-3">
-                              <div className="font-medium text-[#101d37] flex items-center gap-1.5">
-                                <span>{countryFlag(st.country)}</span>
-                                <span>{st.country || '-'}</span>
-                              </div>
-                              <div className="text-[10px] text-[#64748b] mt-0.5">
-                                {st.targetUniversity && st.targetUniversity !== '-'
-                                  ? st.targetUniversity
-                                  : 'University not finalized'}
-                              </div>
-                            </td>
-                            <td className="py-3 px-3">
-                              <div className="font-medium text-[#101d37]">{st.preferredCourse || '-'}</div>
-                              <div className="text-[10px] text-[#64748b] mt-0.5">{st.intake || '-'}</div>
-                            </td>
-                            <td className="py-3 px-3 min-w-[130px]">
-                              <div className="flex items-center justify-between text-[10.5px] font-semibold text-slate-700">
-                                <span>
-                                  {progress.approved}/{progress.total} Dossiers
-                                </span>
-                                <span className="text-violet-700">{progress.percent}%</span>
-                              </div>
-                              <div className="w-full h-1.5 rounded-full bg-slate-100 mt-1.5 overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-violet-500 transition-all"
-                                  style={{ width: `${progress.percent}%` }}
-                                />
-                              </div>
-                            </td>
-                            <td className="py-3 px-3">
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusTone(
-                                  st.currentStage
-                                )}`}
-                              >
-                                {st.overallStatus || st.currentStage || 'New Lead'}
-                              </span>
-                              <div className="text-[10px] text-[#64748b] mt-1">{st.currentStage || '-'}</div>
-                            </td>
-                            <td className="py-3 px-3" onClick={(e) => e.stopPropagation()}>
-                              <QuickRequestEditBadge
-                                studentId={st.id}
-                                studentName={st.name}
-                                section="enrolled"
-                                sectionLabel="My Students (Enrolled)"
-                                lockState={st.upgradLocks?.enrolled}
-                                onRequested={() => void refreshProfiles()}
-                              />
-                            </td>
-                            <td className="py-3 px-3 text-right">
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openStudentAtStage(st);
-                                }}
-                                className="px-2.5 py-1 rounded-[5px] bg-violet-600 hover:bg-violet-700 text-white font-semibold text-[11px] transition-colors inline-flex items-center gap-1 shadow-xs cursor-pointer"
-                              >
-                                <span>
-                                  {st.stageNumber >= 7
-                                    ? 'Final University'
-                                    : st.stageNumber === 6
-                                      ? 'Offer Letter'
-                                      : st.stageNumber === 5
-                                        ? 'Applications'
-                                        : st.stageNumber === 4
-                                          ? 'Documentation'
-                                          : st.stageNumber === 3
-                                            ? 'Profile Approval'
-                                            : st.stageNumber === 2
-                                              ? 'Shortlisting'
-                                              : 'View Profile'}
-                                </span>
-                                <ArrowRight className="w-3 h-3" />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </React.Fragment>
-                  ))
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            <span>upGrad</span>
+                          </span>
+                          {st.batchNumber && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap">
+                              {batchLabel(st.batchNumber, batchOptions)}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5 align-middle min-w-[125px] whitespace-nowrap">
+                        <div className="font-medium text-[#101d37] flex items-center gap-1.5">
+                          <span>{countryFlag(st.country)}</span>
+                          <span>{st.country || '-'}</span>
+                        </div>
+                        <div className="text-[10px] text-[#64748b] mt-0.5">
+                          {st.targetUniversity && st.targetUniversity !== '-'
+                            ? st.targetUniversity
+                            : 'University not finalized'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5 align-middle min-w-[155px] max-w-[210px]">
+                        <div className="font-medium text-[#101d37] truncate" title={st.preferredCourse || '-'}>
+                          {st.preferredCourse || '-'}
+                        </div>
+                        <div className="text-[10px] text-[#64748b] mt-0.5 whitespace-nowrap">{st.intake || '-'}</div>
+                      </td>
+                      <td className="py-2.5 px-2.5 align-middle min-w-[115px] whitespace-nowrap">
+                        <div className="flex items-center justify-between text-[10.5px] font-semibold text-slate-700">
+                          <span>
+                            {progress.approved}/{progress.total} Dossiers
+                          </span>
+                          <span className="text-violet-700">{progress.percent}%</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-100 mt-1.5 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-violet-500 transition-all"
+                            style={{ width: `${progress.percent}%` }}
+                          />
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5 align-middle min-w-[140px]">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${statusTone(
+                            st.currentStage
+                          )}`}
+                        >
+                          {st.overallStatus || st.currentStage || 'New Lead'}
+                        </span>
+                        <div className="text-[10px] text-[#64748b] mt-1 whitespace-nowrap">{st.currentStage || '-'}</div>
+                      </td>
+                      <td className="py-2.5 px-2.5 align-middle whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <QuickRequestEditBadge
+                          studentId={st.id}
+                          studentName={st.name}
+                          section="enrolled"
+                          sectionLabel={isEnrolledMode ? 'Total Enrolled Students' : 'Total Students'}
+                          lockState={st.upgradLocks?.enrolled}
+                          onRequested={() => void refreshProfiles()}
+                        />
+                      </td>
+                      <td className="py-2.5 px-2.5 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <StudentDropToggleButton
+                            student={st}
+                            section="enrolled"
+                            onUpdated={refreshProfiles}
+                          />
+                          <button
+                            onClick={() => openStudentAtStage(st)}
+                            className="min-w-[136px] px-2.5 py-1.5 rounded-[6px] bg-violet-600 hover:bg-violet-700 text-white font-semibold text-[11px] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-xs cursor-pointer"
+                          >
+                            <span>
+                              {st.stageNumber >= 7
+                                ? 'Final University'
+                                : st.stageNumber === 6
+                                  ? 'Offer Letter'
+                                  : st.stageNumber === 5
+                                    ? 'Applications'
+                                    : st.stageNumber === 4
+                                      ? 'Documentation'
+                                      : st.stageNumber === 3
+                                        ? 'Shortlisting Approval'
+                                        : st.stageNumber === 2
+                                          ? 'Shortlisting'
+                                          : 'View Profile'}
+                            </span>
+                            <ArrowRight className="w-3 h-3 shrink-0" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-500">
@@ -588,7 +660,7 @@ export const DocsMyStudentsView: React.FC = () => {
         <div className="px-3.5 py-2.5 bg-[#f8fafc] border-t border-[#e5edf5] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#64748b]">
           <span>
             Showing <span className="font-bold text-violet-700">{filtered.length}</span> of{' '}
-            <span className="font-bold text-[#101d37]">{baseStudents.length}</span> upGrad student files
+            <span className="font-bold text-[#101d37]">{batchFilteredStudents.length}</span> upGrad student files
           </span>
           <span className="flex items-center gap-1.5 text-emerald-600 font-semibold">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />

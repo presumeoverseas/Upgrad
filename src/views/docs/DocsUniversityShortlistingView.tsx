@@ -31,6 +31,15 @@ import {
 import { ModalOverlay } from '../../components/common/ModalOverlay';
 import { StudentAvatar } from '../../components/common/StudentAvatar';
 import { CurrencyAmountInput } from '../../components/common/CurrencyAmountInput';
+import { CounsellorFilterHeader } from '../../components/common/CounsellorFilterHeader';
+import { matchesCounsellorFilter } from '../../constants/counsellors';
+import {
+  computeSectionCounts,
+  getShortlistingStatus,
+  SectionFilterKey,
+  SectionHeaderCards,
+  StudentDropToggleButton,
+} from '../../components/common/SectionHeaderCards';
 import {
   QuickRequestEditBadge,
   UpgradSectionLockBanner,
@@ -135,15 +144,18 @@ const feeBucket = (value: number | null) => {
 };
 
 export const DocsUniversityShortlistingView: React.FC = () => {
-  const { students: allStudents, refreshProfiles } = useDocsPortal();
+  const { students: allStudents, selectedCounsellor, refreshProfiles } = useDocsPortal();
   const { selectedStudent: wfSelected, routeViewMode } = useUpGradWorkflow();
 
-  const [scope, setScope] = useSessionState<'stage' | 'all'>('upgrad_shortlisting_scope_v1', 'stage');
-  const stageStudents = useMemo(
-    () => allStudents.filter((st) => Math.max(1, Number(st.stageNumber) || 1) === 2),
-    [allStudents]
+  const [statusFilter, setStatusFilter] = useState<SectionFilterKey>('all');
+  const counsellorStudents = useMemo(
+    () => allStudents.filter((st) => matchesCounsellorFilter(st, selectedCounsellor)),
+    [allStudents, selectedCounsellor]
   );
-  const students = scope === 'stage' ? stageStudents : allStudents.filter((st) => st.stageNumber <= 7);
+  const shortlistingCounts = useMemo(
+    () => computeSectionCounts(counsellorStudents, getShortlistingStatus),
+    [counsellorStudents]
+  );
 
   const [catalog, setCatalog] = useState<CourseItem[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -161,6 +173,16 @@ export const DocsUniversityShortlistingView: React.FC = () => {
   >('upgrad_shortlisting_tab_v1', 'Overview');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      selectedStudent &&
+      selectedCounsellor !== 'ALL' &&
+      !matchesCounsellorFilter(selectedStudent, selectedCounsellor)
+    ) {
+      setSelectedStudent(null);
+    }
+  }, [selectedCounsellor, selectedStudent, setSelectedStudent]);
 
   const [draftFilters, setDraftFilters] = useState({
     search: '',
@@ -377,16 +399,19 @@ export const DocsUniversityShortlistingView: React.FC = () => {
 
   const directoryStudents = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
-    return students.filter(
-      (st) =>
+    return counsellorStudents.filter((st) => {
+      if (statusFilter !== 'all' && getShortlistingStatus(st) !== statusFilter) return false;
+      return (
         !q ||
         st.name.toLowerCase().includes(q) ||
         st.studentId.toLowerCase().includes(q) ||
         (st.leadId || '').toLowerCase().includes(q) ||
         st.phone.includes(q) ||
-        st.preferredCourse.toLowerCase().includes(q)
-    );
-  }, [students, studentSearch]);
+        st.preferredCourse.toLowerCase().includes(q) ||
+        (st.counsellor || '').toLowerCase().includes(q)
+      );
+    });
+  }, [counsellorStudents, studentSearch, statusFilter]);
 
   const persistShortlist = async (item: CourseItem, status: 'Shortlisted' | 'Removed') => {
     if (!selectedStudent || !isUnlocked) return;
@@ -563,33 +588,24 @@ export const DocsUniversityShortlistingView: React.FC = () => {
   // DIRECTORY VIEW
   if (!selectedStudent) {
     return (
-      <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3 select-none">
+      <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3 select-none">
         {toast && (
           <div className="fixed top-16 right-5 z-[60] bg-[#07182c] text-white text-xs px-4 py-2.5 rounded-lg shadow-xl">
             {toast}
           </div>
         )}
 
-        <div className="bg-white border border-[#e5edf5] rounded-[8px] p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
-            <button
-              onClick={() => setScope('stage')}
-              className={`px-3 py-1.5 rounded-[5px] font-semibold transition-colors cursor-pointer ${
-                scope === 'stage' ? 'bg-[#087cf5] text-white shadow-xs' : 'bg-slate-50 text-[#52627a] hover:bg-slate-100'
-              }`}
-            >
-              Stage 2 · Shortlisting Queue ({stageStudents.length})
-            </button>
-            <button
-              onClick={() => setScope('all')}
-              className={`px-3 py-1.5 rounded-[5px] font-semibold transition-colors cursor-pointer ${
-                scope === 'all' ? 'bg-[#087cf5] text-white shadow-xs' : 'bg-slate-50 text-[#52627a] hover:bg-slate-100'
-              }`}
-            >
-              All upGrad Profiles ({allStudents.filter((s) => s.stageNumber <= 7).length})
-            </button>
-          </div>
-        </div>
+        <CounsellorFilterHeader students={allStudents} />
+
+        <SectionHeaderCards
+          totalLabel="Total Shortlisting Students"
+          doneLabel="Shortlisting Done"
+          pendingLabel="Pending"
+          droppedLabel="Dropped"
+          counts={shortlistingCounts}
+          activeFilter={statusFilter}
+          onSelectFilter={setStatusFilter}
+        />
 
         <div className="bg-white border border-[#e2e8f0] rounded-[10px] p-4 shadow-xs flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -627,6 +643,7 @@ export const DocsUniversityShortlistingView: React.FC = () => {
               <tr>
                 <th className="py-2.5 px-3">#</th>
                 <th className="py-2.5 px-3">Student</th>
+                <th className="py-2.5 px-3">Counsellor</th>
                 <th className="py-2.5 px-3">Destination &amp; Course</th>
                 <th className="py-2.5 px-3">Intake</th>
                 <th className="py-2.5 px-3">Status</th>
@@ -652,6 +669,11 @@ export const DocsUniversityShortlistingView: React.FC = () => {
                     </div>
                   </td>
                   <td className="py-3 px-3">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 text-[#087cf5] border border-blue-200 text-[10px] font-bold whitespace-nowrap">
+                      {st.counsellor}
+                    </span>
+                  </td>
+                  <td className="py-3 px-3">
                     <div className="font-medium text-[#101d37] flex items-center gap-1.5">
                       <span>{countryFlag(st.country)}</span> {st.country}
                     </div>
@@ -659,25 +681,44 @@ export const DocsUniversityShortlistingView: React.FC = () => {
                   </td>
                   <td className="py-3 px-3 text-slate-600">{st.intake}</td>
                   <td className="py-3 px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
-                        st.stageNumber >= 4
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                      }`}
-                    >
-                      {st.stageNumber >= 3 ? 'Shortlist Locked' : 'Shortlist Pending'}
-                    </span>
+                    {(() => {
+                      const s = getShortlistingStatus(st);
+                      return (
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                            s === 'done'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : s === 'dropped'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {s === 'done'
+                            ? 'Shortlisting Done'
+                            : s === 'dropped'
+                              ? 'Dropped'
+                              : 'Pending'}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="py-3 px-3" onClick={(e) => e.stopPropagation()}>
-                    <QuickRequestEditBadge
-                      studentId={st.id}
-                      studentName={st.name}
-                      section="shortlisting"
-                      sectionLabel="University Shortlisting"
-                      lockState={st.upgradLocks?.shortlisting}
-                      onRequested={() => void refreshProfiles()}
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <QuickRequestEditBadge
+                        studentId={st.id}
+                        studentName={st.name}
+                        section="shortlisting"
+                        sectionLabel="University Shortlisting"
+                        lockState={st.upgradLocks?.shortlisting}
+                        onRequested={() => void refreshProfiles()}
+                      />
+                      <StudentDropToggleButton
+                        student={st}
+                        section="shortlisting"
+                        restoreStatus="Shortlisting"
+                        onUpdated={refreshProfiles}
+                      />
+                    </div>
                   </td>
                   <td className="py-3 px-3 text-right">
                     <button
@@ -695,7 +736,7 @@ export const DocsUniversityShortlistingView: React.FC = () => {
               {directoryStudents.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400 text-[11.5px]">
-                    No upGrad students currently in the Shortlisting queue. Switch to "All upGrad Profiles" above to inspect other students.
+                    No students match the selected filter.
                   </td>
                 </tr>
               )}
@@ -708,7 +749,7 @@ export const DocsUniversityShortlistingView: React.FC = () => {
 
   // DETAIL VIEW
   return (
-    <div className="p-2.5 sm:p-4 max-w-[1536px] mx-auto space-y-3 pb-8 select-none">
+    <div className="p-2.5 sm:p-4 lg:p-5 w-full min-w-0 space-y-3 pb-8 select-none">
       {toast && (
         <div className="fixed top-16 right-5 z-[80] bg-[#07182c] text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-violet-500/30 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -901,8 +942,8 @@ export const DocsUniversityShortlistingView: React.FC = () => {
       </div>
 
       {/* Main table + detail panel */}
-      <div className={`grid grid-cols-1 ${selectedItem ? 'lg:grid-cols-12' : ''} gap-3 items-start`}>
-        <div className={`${selectedItem ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-3`}>
+      <div className={`grid grid-cols-1 ${selectedItem ? 'xl:grid-cols-12' : ''} gap-3 items-start min-w-0`}>
+        <div className={`${selectedItem ? 'xl:col-span-7' : 'xl:col-span-12'} min-w-0 w-full space-y-3`}>
           <div className="bg-white border border-[#e2e8f0] rounded-[9px] shadow-xs overflow-hidden">
             <div className="p-3 border-b border-[#f1f5f9] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-baseline gap-1.5">
@@ -1172,7 +1213,7 @@ export const DocsUniversityShortlistingView: React.FC = () => {
 
         {/* Right detail panel */}
         {selectedItem && (
-          <div className="lg:col-span-5">
+          <div className="xl:col-span-5 min-w-0 w-full">
             <div className="bg-white border border-[#e2e8f0] rounded-[10px] shadow-md overflow-hidden sticky top-20">
               <div className="px-4 pt-3.5 pb-2 flex items-start justify-between gap-2">
                 <div>

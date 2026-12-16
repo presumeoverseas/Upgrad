@@ -18,6 +18,7 @@ import {
   getHistoryDb,
   logUpgradAudit,
   readUpgradSectionLocks,
+  UPGRAD_PORTAL_SECTIONS,
   UpgradSectionLockState,
 } from '../services/upgradLocks';
 
@@ -557,21 +558,51 @@ export function updateCommonProfileSection(
   idOrCode: string,
   section: string,
   data: Record<string, any>,
-  actor: { name?: string; email?: string; role?: string } = {}
+  actor: { name?: string; email?: string; role?: string } = {},
+  options: { unlockedSection?: string } = {}
 ): CommonStudentProfile | null {
   const existing = getUpgradCommonProfileById(idOrCode);
   if (!existing || !existing.db_path) return null;
 
-  // Stage promotions are strictly disabled in the upGrad monitoring portal
-  if (
+  const hasStageOrStatusChange =
     data.stage_number !== undefined ||
     data.overall_status !== undefined ||
-    data.current_stage !== undefined
-  ) {
-    throw Object.assign(
-      new Error('Stage promotion is disabled in the upGrad monitoring portal.'),
-      { status: 403 }
-    );
+    data.current_stage !== undefined;
+
+  if (hasStageOrStatusChange) {
+    const unlocked = options.unlockedSection;
+    const nextStage = data.stage_number !== undefined ? Number(data.stage_number) : undefined;
+    const nextStatus = data.overall_status !== undefined ? String(data.overall_status) : undefined;
+    const allowApplicationsTransition =
+      unlocked === 'applications' &&
+      (nextStatus === 'Applications Closed' || nextStatus === 'Offer Received') &&
+      (nextStage === undefined || nextStage === 5 || nextStage === 6);
+    const allowOfferTransition =
+      unlocked === 'offer_letters' &&
+      nextStatus === 'Offer Received' &&
+      (nextStage === undefined || nextStage === 6);
+    const allowFinalTransition =
+      unlocked === 'final_university' &&
+      nextStatus === 'Completed' &&
+      (nextStage === undefined || nextStage === 7);
+    const allowDropOrRestore =
+      Boolean(unlocked && UPGRAD_PORTAL_SECTIONS[unlocked]) &&
+      nextStage === undefined &&
+      data.current_stage === undefined &&
+      (nextStatus === 'Dropped' ||
+        (String(existing.overall_status || '') === 'Dropped' && Boolean(nextStatus)));
+
+    if (
+      !allowApplicationsTransition &&
+      !allowOfferTransition &&
+      !allowFinalTransition &&
+      !allowDropOrRestore
+    ) {
+      throw Object.assign(
+        new Error('Stage promotion is disabled in the upGrad monitoring portal.'),
+        { status: 403 }
+      );
+    }
   }
 
   const db = openSqlite(existing.db_path, false);
@@ -606,6 +637,9 @@ export function updateCommonProfileSection(
           'priority',
           'target_university',
           'next_follow_up',
+          'stage_number',
+          'overall_status',
+          'current_stage',
           ...DOCUMENTATION_PROFILE_FIELDS,
         ];
         const updates: string[] = [];
@@ -1536,4 +1570,807 @@ export function mapCommonProfileToFrontendStudent(p: CommonStudentProfile): any 
     folderName: p.folder_name,
     dbPath: p.db_path,
   };
+}
+
+export interface ActivityHistoryItem {
+  id: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  studentAvatar?: string | null;
+  title: string;
+  detail: string;
+  action: string;
+  field?: string | null;
+  operatorName: string;
+  portalRole: string;
+  category: 'offer' | 'lock' | 'applications' | 'docs' | 'approval' | 'shortlist' | 'final' | 'profile';
+  route: string;
+  source: 'timeline' | 'audit';
+  createdAt: string;
+  timestampMs: number;
+}
+
+function normalizeTimestampIso(raw?: string | null): { iso: string; ms: number } {
+  const s = String(raw || '').trim();
+  if (!s) return { iso: new Date(0).toISOString(), ms: 0 };
+  const candidate =
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)
+      ? s.replace(' ', 'T') + 'Z'
+      : s;
+  const parsed = Date.parse(candidate);
+  if (Number.isNaN(parsed)) return { iso: s, ms: 0 };
+  return { iso: new Date(parsed).toISOString(), ms: parsed };
+}
+
+function classifyActivity(
+  actionRaw?: string | null,
+  fieldRaw?: string | null,
+  detailRaw?: string | null,
+  stageNumber = 1
+): { category: ActivityHistoryItem['category']; route: string } {
+  const text = `${actionRaw || ''} ${fieldRaw || ''} ${detailRaw || ''}`.toLowerCase();
+
+  if (text.includes('offer')) {
+    return { category: 'offer', route: 'offer-letters' };
+  }
+  if (text.includes('final_university') || text.includes('final-university') || text.includes('final university') || text.includes('profile closed — completed')) {
+    return { category: 'final', route: 'final-university' };
+  }
+  if (text.includes('applications progress') || text.includes('application stage') || text.includes('applications closed')) {
+    return { category: 'applications', route: 'applications-progress' };
+  }
+  if (text.includes('unlock') || text.includes('section locked') || text.includes('section_unlocked') || text.includes('section_locked')) {
+    if (text.includes('offer')) return { category: 'lock', route: 'offer-letters' };
+    if (text.includes('final')) return { category: 'lock', route: 'final-university' };
+    if (text.includes('application')) return { category: 'lock', route: 'applications' };
+    if (text.includes('doc')) return { category: 'lock', route: 'documentation' };
+    if (text.includes('approval')) return { category: 'lock', route: 'student-approval' };
+    if (text.includes('shortlist')) return { category: 'lock', route: 'shortlisting' };
+    return { category: 'lock', route: 'students' };
+  }
+  if (text.includes('application')) {
+    return { category: 'applications', route: 'applications' };
+  }
+  if (text.includes('doc') || text.includes('checklist') || text.includes('marksheet') || text.includes('passport')) {
+    return { category: 'docs', route: 'documentation' };
+  }
+  if (text.includes('approval') || text.includes('agreement')) {
+    return { category: 'approval', route: 'student-approval' };
+  }
+  if (text.includes('shortlist')) {
+    return { category: 'shortlist', route: 'shortlisting' };
+  }
+  if (stageNumber >= 7) return { category: 'final', route: 'final-university' };
+  if (stageNumber === 6) return { category: 'offer', route: 'offer-letters' };
+  if (stageNumber === 5) return { category: 'applications', route: 'applications' };
+  if (stageNumber === 4) return { category: 'docs', route: 'documentation' };
+  if (stageNumber === 3) return { category: 'approval', route: 'student-approval' };
+  if (stageNumber === 2) return { category: 'shortlist', route: 'shortlisting' };
+  return { category: 'profile', route: 'students' };
+}
+
+function formatAuditTitleAndDetail(row: any): { title: string; detail: string } {
+  const rawAction = String(row.action || 'updated');
+  const rawField = String(row.field || '').replace(/^upgrad:/, '');
+  const sectionLabel = rawField ? rawField.replaceAll('_', ' ') : 'Profile';
+  const readableSection = sectionLabel.replace(/\b\w/g, (c) => c.toUpperCase());
+
+  if (rawAction === 'upgrad_unlock_requested' || rawAction === 'unlock_requested') {
+    return {
+      title: `Edit Unlock Requested (${readableSection})`,
+      detail: row.new_value ? `Reason: ${row.new_value}` : `${readableSection} edit access requested`,
+    };
+  }
+  if (rawAction === 'upgrad_section_unlocked' || rawAction === 'section_unlocked') {
+    return {
+      title: `Section Unlocked (${readableSection})`,
+      detail: row.new_value || `Admin granted edit access to ${readableSection}`,
+    };
+  }
+  if (rawAction === 'upgrad_section_locked') {
+    return {
+      title: `Section Re-Locked (${readableSection})`,
+      detail: row.new_value || `${readableSection} locked for monitoring`,
+    };
+  }
+  if (rawAction === 'upgrad_unlock_rejected' || rawAction === 'unlock_rejected') {
+    return {
+      title: `Unlock Request Declined (${readableSection})`,
+      detail: row.new_value || `${readableSection} unlock request declined`,
+    };
+  }
+
+  let parsedSummary = String(row.new_value || '').trim();
+  if (parsedSummary.startsWith('{') && parsedSummary.endsWith('}')) {
+    try {
+      const obj = JSON.parse(parsedSummary);
+      const parts: string[] = [];
+      if (obj.university_name || obj.university) parts.push(String(obj.university_name || obj.university));
+      if (obj.document_name || obj.title) parts.push(String(obj.document_name || obj.title));
+      if (obj.status) parts.push(`Status: ${obj.status}`);
+      if (obj.overall_status) parts.push(`Overall: ${obj.overall_status}`);
+      if (obj.target_university) parts.push(`Final: ${obj.target_university}`);
+      if (parts.length > 0) {
+        parsedSummary = parts.join(' · ');
+      } else {
+        const keys = Object.keys(obj).filter((k) => !['id', 'student_id', 'upgradSection'].includes(k));
+        parsedSummary = keys.length > 0 ? `Updated ${keys.slice(0, 4).join(', ')}` : `${readableSection} updated`;
+      }
+    } catch {
+      parsedSummary = `${readableSection} updated`;
+    }
+  }
+
+  const friendlyAction = rawAction.replaceAll('_', ' ').replaceAll('-', ' ');
+  return {
+    title: `${readableSection} ${friendlyAction}`.replace(/\b\w/g, (c) => c.toUpperCase()),
+    detail: parsedSummary || `${readableSection} ${friendlyAction}`,
+  };
+}
+
+export function getUpgradActivityHistory(limit = 150): ActivityHistoryItem[] {
+  const profiles = getAllUpgradCommonProfiles();
+  const byId = new Map<string, CommonStudentProfile>();
+  const byCode = new Map<string, CommonStudentProfile>();
+  const items: ActivityHistoryItem[] = [];
+
+  for (const p of profiles) {
+    byId.set(p.id, p);
+    if (p.student_id) byCode.set(String(p.student_id).toLowerCase(), p);
+    if (p.lead_id) byCode.set(String(p.lead_id).toLowerCase(), p);
+
+    if (!p.db_path) continue;
+    let db: DatabaseSync | null = null;
+    try {
+      db = openSqlite(p.db_path, true);
+      const rows = safeAll(
+        db,
+        'SELECT * FROM timeline_activities WHERE student_id = ? ORDER BY created_at DESC LIMIT 80',
+        p.id
+      );
+      for (const t of rows) {
+        const ts = normalizeTimestampIso(t.created_at);
+        const cls = classifyActivity(t.action, null, t.details, Number(p.stage_number || 1));
+        items.push({
+          id: `tl-${t.id}`,
+          studentId: p.id,
+          studentCode: p.student_id || p.lead_id || p.id,
+          studentName: p.name,
+          studentAvatar: p.avatar || null,
+          title: String(t.action || 'Pipeline Activity'),
+          detail: String(t.details || `${p.name} pipeline activity recorded.`),
+          action: String(t.action || 'timeline'),
+          field: null,
+          operatorName: String(t.operator_name || 'Staff'),
+          portalRole: String(t.portal_role || 'system'),
+          category: cls.category,
+          route: cls.route,
+          source: 'timeline',
+          createdAt: ts.iso,
+          timestampMs: ts.ms,
+        });
+      }
+    } finally {
+      db?.close();
+    }
+  }
+
+  try {
+    const hdb = getHistoryDb();
+    try {
+      const auditRows = hdb
+        .prepare('SELECT * FROM profile_audit ORDER BY created_at DESC LIMIT ?')
+        .all(Math.max(limit * 3, 300)) as any[];
+      for (const row of auditRows) {
+        const matched =
+          byId.get(String(row.entity_id || '')) ||
+          byCode.get(String(row.entity_code || '').toLowerCase());
+        if (!matched) continue;
+
+        const ts = normalizeTimestampIso(row.created_at);
+        const { title, detail } = formatAuditTitleAndDetail(row);
+        const cls = classifyActivity(
+          row.action,
+          row.field,
+          `${title} ${detail}`,
+          Number(matched.stage_number || 1)
+        );
+        items.push({
+          id: `audit-${row.id}`,
+          studentId: matched.id,
+          studentCode: matched.student_id || matched.lead_id || matched.id,
+          studentName: matched.name || String(row.student_name || 'Student'),
+          studentAvatar: matched.avatar || null,
+          title,
+          detail,
+          action: String(row.action || 'audit'),
+          field: row.field || null,
+          operatorName: String(row.actor_name || 'System'),
+          portalRole: String(row.actor_role || row.portal || 'admin'),
+          category: cls.category,
+          route: cls.route,
+          source: 'audit',
+          createdAt: ts.iso,
+          timestampMs: ts.ms,
+        });
+      }
+    } finally {
+      hdb.close();
+    }
+  } catch (err) {
+    console.warn('Could not read profile_audit for activity history:', err);
+  }
+
+  items.sort((a, b) => b.timestampMs - a.timestampMs);
+  return items.slice(0, Math.max(1, limit));
+}
+
+export const DEFAULT_UPGRAD_COUNSELLORS = [
+  'Neha Sharma',
+  'Utsav Sahu',
+  'Riya Malhotra',
+  'Kabir Verma',
+] as const;
+
+export function listUpgradCounsellorsFromDisk(): string[] {
+  const seen = new Set<string>(DEFAULT_UPGRAD_COUNSELLORS);
+  try {
+    for (const p of getAllUpgradCommonProfiles()) {
+      const name = String(p.counsellor_name || '').trim();
+      if (
+        name &&
+        !/^assigned counsellor$/i.test(name) &&
+        !/^unassigned$/i.test(name)
+      ) {
+        seen.add(name);
+      }
+    }
+  } catch {
+    // Keep default list if directory cannot be read
+  }
+  return Array.from(seen);
+}
+
+const COMMON_PROFILE_FULL_SCHEMA_SQL = `
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = DELETE;
+CREATE TABLE IF NOT EXISTS student_profiles (
+  id TEXT PRIMARY KEY,
+  student_id TEXT UNIQUE NOT NULL,
+  docs_owner_id TEXT,
+  lead_id TEXT,
+  name TEXT NOT NULL,
+  avatar TEXT DEFAULT '/avatars/rahul.png',
+  phone TEXT NOT NULL,
+  email TEXT NOT NULL,
+  dob TEXT,
+  gender TEXT,
+  address TEXT,
+  passport_first_name TEXT,
+  passport_surname TEXT,
+  passport_number TEXT,
+  passport_place_of_birth TEXT,
+  passport_place_of_issue TEXT,
+  passport_issue_date TEXT,
+  passport_expiry_date TEXT,
+  passport_address TEXT,
+  passport_pin_code TEXT,
+  contact_phone TEXT,
+  alternate_phone TEXT,
+  microsoft_teams_id TEXT,
+  italian_tax_code TEXT,
+  ielts_bands TEXT,
+  ielts_cefr_level TEXT,
+  moi_status TEXT,
+  nationality TEXT DEFAULT 'Indian',
+  country TEXT NOT NULL,
+  country_code TEXT DEFAULT 'INT',
+  target_university TEXT,
+  preferred_course TEXT NOT NULL,
+  alternative_courses TEXT,
+  course_level TEXT DEFAULT 'Master',
+  intake TEXT DEFAULT 'Sept 2027',
+  budget TEXT DEFAULT '€ 3,500 – 4,500 / yr',
+  consultancy TEXT DEFAULT 'upGrad',
+  batch_number INTEGER CHECK (batch_number BETWEEN 1 AND 10),
+  counsellor_name TEXT DEFAULT 'Neha Sharma',
+  enrollment_date TEXT,
+  next_follow_up TEXT,
+  overall_status TEXT DEFAULT 'Shortlisting',
+  current_stage TEXT DEFAULT 'University Shortlisting In Progress',
+  stage_number INTEGER DEFAULT 2,
+  priority TEXT DEFAULT 'Medium',
+  documentation_notes TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS academic_records (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  tenth_board TEXT,
+  tenth_percentage TEXT,
+  twelfth_board TEXT,
+  twelfth_percentage TEXT,
+  bachelor_degree TEXT,
+  bachelor_university TEXT,
+  bachelor_cgpa TEXT,
+  bachelor_passing_year TEXT,
+  bachelor_percentage TEXT,
+  bachelor_percentage_notes TEXT,
+  bachelor_cgpa_notes TEXT,
+  bachelor_start_date TEXT,
+  bachelor_passing_date TEXT,
+  bachelor_status TEXT,
+  bachelor_passing_estimated TEXT,
+  twelfth_qualification TEXT,
+  twelfth_cgpa TEXT,
+  twelfth_start_date TEXT,
+  twelfth_passing_date TEXT,
+  diploma_completed TEXT,
+  diploma_degree TEXT,
+  diploma_institution TEXT,
+  diploma_percentage TEXT,
+  diploma_cgpa TEXT,
+  diploma_start_date TEXT,
+  diploma_passing_date TEXT,
+  diploma_status TEXT,
+  backlogs TEXT DEFAULT '0',
+  education_gaps TEXT DEFAULT 'None',
+  work_experience TEXT DEFAULT 'None',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS test_scores (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  test_type TEXT NOT NULL,
+  overall_score TEXT NOT NULL,
+  reading TEXT,
+  writing TEXT,
+  listening TEXT,
+  speaking TEXT,
+  test_date TEXT,
+  status TEXT DEFAULT 'Pending',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS counselling_records (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  counsellor_name TEXT NOT NULL,
+  session_date TEXT,
+  preferred_countries TEXT,
+  budget_bracket TEXT,
+  notes TEXT,
+  recommendations TEXT,
+  outcome TEXT DEFAULT 'Shortlisting',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS counselling_sessions (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  lead_id TEXT,
+  session_date TEXT NOT NULL,
+  session_time TEXT NOT NULL,
+  counsellor_name TEXT NOT NULL,
+  session_type TEXT DEFAULT '1-on-1 Consultation',
+  mode TEXT DEFAULT 'Video Call',
+  status TEXT DEFAULT 'Completed',
+  notes TEXT,
+  recommendations TEXT,
+  concerns TEXT,
+  outcome TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS university_shortlists (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  university_name TEXT NOT NULL,
+  program_name TEXT NOT NULL,
+  country TEXT NOT NULL,
+  tuition_fee TEXT,
+  cfu_credits TEXT DEFAULT '120 ECTS',
+  status TEXT DEFAULT 'Shortlisted',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS student_approvals (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  choice_1_university TEXT,
+  choice_2_university TEXT,
+  agreement_signed BOOLEAN DEFAULT 0,
+  agreement_status TEXT DEFAULT 'Pending Review',
+  student_signature_note TEXT,
+  service_package TEXT,
+  total_fee TEXT,
+  amount_paid TEXT,
+  balance TEXT,
+  payment_schedule TEXT,
+  approved_at DATETIME,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS documents_checklist (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  document_name TEXT NOT NULL,
+  category TEXT DEFAULT 'Academic',
+  status TEXT DEFAULT 'Pending',
+  remarks TEXT,
+  verified_by TEXT,
+  file_name TEXT,
+  file_url TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS university_applications (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  university_name TEXT NOT NULL,
+  program_name TEXT NOT NULL,
+  portal_application_id TEXT,
+  submission_date TEXT,
+  application_fee TEXT,
+  deadline TEXT,
+  assigned_executive TEXT,
+  portal_url TEXT,
+  notes TEXT,
+  status TEXT DEFAULT 'Submitted',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS official_documents (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  application_id TEXT,
+  university_name TEXT,
+  doc_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  file_url TEXT NOT NULL,
+  amount TEXT,
+  reference_no TEXT,
+  notes TEXT,
+  uploaded_by TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS offer_letters (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  university_name TEXT NOT NULL,
+  offer_type TEXT DEFAULT 'Unconditional Offer',
+  received_date TEXT,
+  conditions TEXT,
+  deposit_amount TEXT,
+  deposit_deadline TEXT,
+  seat_confirmed BOOLEAN DEFAULT 0,
+  status TEXT DEFAULT 'Received',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS final_university_choices (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  university_name TEXT,
+  course TEXT,
+  deposit_amount TEXT,
+  deposit_status TEXT DEFAULT 'Pending Transfer',
+  deposit_receipt_ref TEXT,
+  notes TEXT,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS scholarships (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  scholarship_name TEXT,
+  regional_authority TEXT,
+  isee_parificato_amount TEXT,
+  family_income_doc_status TEXT,
+  stipend_amount TEXT,
+  application_deadline TEXT,
+  status TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS pre_enrolments (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  universitaly_summary_code TEXT,
+  university_validation_status TEXT,
+  status TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS legalizations (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  process_type TEXT,
+  cimea_diploma_ref TEXT,
+  status TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS visa_processes (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  vfs_center TEXT,
+  appointment_date TEXT,
+  appointment_time TEXT,
+  visa_type TEXT,
+  vfs_reference_no TEXT,
+  checklist_verification TEXT,
+  financial_proof_amount TEXT,
+  decision TEXT,
+  decision_date TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS pre_departures (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  flight_booking_status TEXT,
+  accommodation_status TEXT,
+  forex_card_status TEXT,
+  status TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS timeline_activities (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  portal_role TEXT DEFAULT 'system',
+  operator_name TEXT DEFAULT 'Staff Operator',
+  details TEXT,
+  dot_color TEXT DEFAULT 'bg-blue-500',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS upgrad_student_batch (
+  student_id TEXT PRIMARY KEY REFERENCES student_profiles(id) ON DELETE CASCADE,
+  batch_number INTEGER CHECK (batch_number > 0)
+);
+CREATE TABLE IF NOT EXISTS student_login_details (
+  student_id TEXT PRIMARY KEY REFERENCES student_profiles(id) ON DELETE CASCADE,
+  encrypted_details TEXT NOT NULL,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+`;
+
+const STANDARD_16_DOCS: Array<[string, string]> = [
+  ['Passport (All Pages)', 'Identity'],
+  ['10th Marksheet', 'Academic'],
+  ['12th Marksheet', 'Academic'],
+  ['Graduation Certificate', 'Academic'],
+  ['Semester Marksheets', 'Academic'],
+  ['IELTS / PTE Score', 'Language'],
+  ['Statement of Purpose (SOP)', 'Statements'],
+  ['Letter of Recommendation (LOR)', 'Statements'],
+  ['Curriculum Vitae (CV)', 'Statements'],
+  ['Bank Statement', 'Financial'],
+  ['Experience Letter (If any)', 'Academic'],
+  ['Passport Size Photograph', 'Identity'],
+  ['Aadhaar Card', 'Identity'],
+  ['Offer Letter (If any)', 'Other'],
+  ['Medical Certificate', 'Other'],
+  ['Visa Application Form', 'Other'],
+];
+
+function countryCodeFor(country: string): string {
+  const lc = String(country || '').toLowerCase();
+  if (lc.includes('italy')) return 'ITA';
+  if (lc.includes('germany')) return 'GER';
+  if (lc.includes('united kingdom') || lc === 'uk') return 'UK';
+  if (lc.includes('canada')) return 'CAN';
+  if (lc.includes('france')) return 'FRA';
+  return 'INT';
+}
+
+export function createUpgradCommonProfile(
+  payload: Record<string, any>,
+  operatorName = 'CRM Lead'
+): CommonStudentProfile {
+  const name = String(payload.name || '').trim();
+  const rawPhone = String(payload.mobile || payload.phone || '').trim();
+  const digits = rawPhone.replace(/\D/g, '');
+  const cleanPhone = (digits.length >= 10 ? digits.slice(-10) : digits) || String(Date.now()).slice(-10);
+  if (!name) throw new Error('Student full name is required.');
+
+  const safeFolderBase =
+    name
+      .replace(/[^a-zA-Z0-9]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '') || 'Student';
+  const folderName = `${safeFolderBase}_${cleanPhone}`;
+  const studentRoot = path.join(UPGRAD_STUDENT_PROFILE_DIR, folderName);
+  const detailsDir = path.join(studentRoot, 'details');
+  const docsDir = path.join(studentRoot, 'documents');
+  const officialDocsDir = path.join(studentRoot, 'officialDocuments');
+  const dbPath = path.join(detailsDir, `${folderName}.db`);
+
+  if (fs.existsSync(dbPath)) {
+    throw new Error(`A student profile already exists for ${name} (${cleanPhone}).`);
+  }
+
+  fs.mkdirSync(detailsDir, { recursive: true });
+  fs.mkdirSync(docsDir, { recursive: true });
+  fs.mkdirSync(officialDocsDir, { recursive: true });
+
+  const country = String(payload.countryInterest || payload.country || 'Italy').trim() || 'Italy';
+  const cCode = countryCodeFor(country);
+  const course =
+    String(payload.courseInterest || payload.preferredCourse || payload.preferred_course || '').trim() ||
+    'MSc Computer Science';
+  const counsellorName =
+    String(payload.assignedCounsellor || payload.counsellor_name || DEFAULT_UPGRAD_COUNSELLORS[0]).trim() ||
+    DEFAULT_UPGRAD_COUNSELLORS[0];
+  const parsedBatch = Number(payload.batchNumber || payload.batch_number || 1);
+  const batchNumber = Number.isInteger(parsedBatch) && parsedBatch >= 1 ? parsedBatch : 1;
+
+  const existingProfiles = getAllUpgradCommonProfiles();
+  const nextSeq = existingProfiles.length + 101;
+  const pid = `prof-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+  const studentCode = `${cCode}-2027-${nextSeq}`;
+  const leadCode = `L2026${nextSeq}`;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const followUpIso = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  const overallBand = String(payload.overallBand || payload.ielts_bands || '').trim();
+  const nowSql = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+  const db = openSqlite(dbPath, false);
+  try {
+    db.exec(COMMON_PROFILE_FULL_SCHEMA_SQL);
+    ensureOptionalTables(db);
+
+    db.prepare(`
+      INSERT INTO student_profiles (
+        id, student_id, lead_id, name, avatar, phone, email, dob, gender, address,
+        contact_phone, ielts_bands, nationality, country, country_code,
+        target_university, preferred_course, course_level, intake, budget,
+        consultancy, batch_number, counsellor_name, enrollment_date, next_follow_up,
+        overall_status, current_stage, stage_number, priority, documentation_notes,
+        created_at, updated_at
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `).run(
+      pid,
+      studentCode,
+      leadCode,
+      name,
+      String(payload.avatar || '/avatars/rahul.png'),
+      cleanPhone,
+      String(payload.email || '').trim().toLowerCase(),
+      payload.dob ? String(payload.dob) : null,
+      payload.gender ? String(payload.gender) : null,
+      payload.address ? String(payload.address) : null,
+      rawPhone || `+91 ${cleanPhone}`,
+      overallBand || null,
+      String(payload.nationality || 'Indian'),
+      country,
+      cCode,
+      payload.targetUniversity ? String(payload.targetUniversity) : null,
+      course,
+      course.toLowerCase().includes('bachelor') || course.toLowerCase().includes('bba')
+        ? 'Bachelor'
+        : 'Master',
+      String(payload.intake || 'Sept 2027'),
+      String(payload.budget || '€ 3,500 – 4,500 / yr'),
+      'upGrad',
+      batchNumber,
+      counsellorName,
+      todayIso,
+      followUpIso,
+      'Shortlisting',
+      'University Shortlisting In Progress',
+      2,
+      'High',
+      payload.counsellingNotes ? String(payload.counsellingNotes) : `Assigned to counsellor ${counsellorName}.`,
+      nowSql,
+      nowSql
+    );
+
+    db.prepare('INSERT OR REPLACE INTO upgrad_student_batch (student_id, batch_number) VALUES (?, ?)').run(
+      pid,
+      batchNumber
+    );
+
+    db.prepare(`
+      INSERT INTO academic_records (
+        id, student_id, tenth_board, tenth_percentage, twelfth_board, twelfth_percentage,
+        bachelor_degree, bachelor_university, bachelor_cgpa, bachelor_passing_year,
+        backlogs, education_gaps, work_experience, created_at, updated_at
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `).run(
+      crypto.randomUUID(),
+      pid,
+      payload.tenthBoard ? String(payload.tenthBoard) : null,
+      payload.tenthPercentage ? String(payload.tenthPercentage) : null,
+      payload.twelfthBoard ? String(payload.twelfthBoard) : null,
+      payload.twelfthPercentage ? String(payload.twelfthPercentage) : null,
+      payload.graduationDegree ? String(payload.graduationDegree) : null,
+      payload.graduationUniversity ? String(payload.graduationUniversity) : null,
+      payload.graduationScore ? String(payload.graduationScore) : null,
+      payload.graduationYear ? String(payload.graduationYear) : null,
+      String(payload.backlogs || '0'),
+      String(payload.educationGap || 'None'),
+      payload.workExperience ? String(payload.workExperience) : null,
+      nowSql,
+      nowSql
+    );
+
+    if (overallBand) {
+      db.prepare(`
+        INSERT INTO test_scores (id, student_id, test_type, overall_score, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        crypto.randomUUID(),
+        pid,
+        String(payload.testType || 'IELTS Academic'),
+        overallBand,
+        'Valid',
+        nowSql
+      );
+    }
+
+    db.prepare(`
+      INSERT INTO counselling_records (
+        id, student_id, counsellor_name, session_date, preferred_countries, budget_bracket, notes, outcome, created_at, updated_at
+      ) VALUES (?,?,?,?,?,?,?,?,?,?)
+    `).run(
+      crypto.randomUUID(),
+      pid,
+      counsellorName,
+      todayIso,
+      country,
+      String(payload.budget || '€ 3,500 – 4,500 / yr'),
+      `Registered by ${operatorName} & assigned to ${counsellorName}.`,
+      'Shortlisting',
+      nowSql,
+      nowSql
+    );
+
+    const insertDoc = db.prepare(`
+      INSERT INTO documents_checklist (
+        id, student_id, document_name, category, status, created_at, updated_at
+      ) VALUES (?,?,?,?,?,?,?)
+    `);
+    for (const [docName, cat] of STANDARD_16_DOCS) {
+      insertDoc.run(crypto.randomUUID(), pid, docName, cat, 'Pending', nowSql, nowSql);
+    }
+
+    db.prepare(`
+      INSERT INTO timeline_activities (
+        id, student_id, action, portal_role, operator_name, details, dot_color, created_at
+      ) VALUES (?,?,?,?,?,?,?,?)
+    `).run(
+      crypto.randomUUID(),
+      pid,
+      `Student Added · Counsellor: ${counsellorName}`,
+      'counsellor',
+      operatorName,
+      `Created SQLite profile in Batch ${batchNumber} under counsellor ${counsellorName}.`,
+      'bg-[#087cf5]',
+      nowSql
+    );
+  } finally {
+    db.close();
+  }
+
+  logUpgradAudit({
+    entityId: pid,
+    entityCode: studentCode,
+    studentName: name,
+    action: 'created',
+    field: 'counsellor_name',
+    oldValue: null,
+    newValue: counsellorName,
+    actorName: operatorName,
+    actorRole: 'admin',
+  });
+
+  const created = getUpgradCommonProfileById(pid);
+  if (!created) {
+    throw new Error('Profile was created on disk but could not be read back.');
+  }
+  return created;
 }

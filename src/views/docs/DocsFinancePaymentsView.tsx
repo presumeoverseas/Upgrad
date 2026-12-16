@@ -126,7 +126,7 @@ export const DocsFinancePaymentsView: React.FC = () => {
   }, [payments]);
 
   return (
-    <section aria-labelledby="finance-title" className="mx-auto max-w-[1200px] space-y-4 p-3 text-sm sm:p-6">
+    <section aria-labelledby="finance-title" className="w-full min-w-0 space-y-4 p-3 text-sm sm:p-5">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
         <div>
           <h1 id="finance-title" className="text-xl font-bold text-[#101d37]">

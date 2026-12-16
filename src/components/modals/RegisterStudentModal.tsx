@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   UserPlus,
@@ -7,6 +7,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useUpGradWorkflow } from '../../context/UpGradWorkflowContext';
+import { useDocsPortal } from '../../context/DocsPortalContext';
+import { COUNSELLOR_OPTIONS, STUDENT_AVATAR_POOL } from '../../constants/counsellors';
 import { Student } from '../../types/crm';
 import {
   FIELD_LIMITS,
@@ -30,20 +32,43 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
   onClose,
 }) => {
   const { registerStudent, navigate } = useUpGradWorkflow();
+  const {
+    students,
+    counsellors,
+    batchOptions,
+    selectedCounsellor,
+    setSelectedCounsellor,
+    setSelectedStudentId,
+    refreshProfiles,
+  } = useDocsPortal();
+
+  const availableCounsellors = counsellors.length > 0 ? counsellors : [...COUNSELLOR_OPTIONS];
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
-  const [countryInterest, setCountryInterest] = useState('Germany');
+  const [countryInterest, setCountryInterest] = useState('Italy');
   const [courseInterest, setCourseInterest] = useState('');
-  const [intake, setIntake] = useState('Sept 2026');
+  const [intake, setIntake] = useState('Sept 2027');
   const [budget, setBudget] = useState('');
   const [leadSource, setLeadSource] = useState<Student['leadSource']>('upGrad Channel');
+  const [assignedCounsellor, setAssignedCounsellor] = useState<string>(() =>
+    selectedCounsellor !== 'ALL' ? selectedCounsellor : availableCounsellors[0] || 'Neha Sharma'
+  );
+  const [batchNumber, setBatchNumber] = useState<number>(1);
   const [graduationDegree, setGraduationDegree] = useState('');
   const [graduationScore, setGraduationScore] = useState('');
   const [overallBand, setOverallBand] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+    setAssignedCounsellor(
+      selectedCounsellor !== 'ALL' ? selectedCounsellor : availableCounsellors[0] || 'Neha Sharma'
+    );
+  }, [isOpen, selectedCounsellor]);
 
   if (!isOpen) return null;
 
@@ -79,7 +104,11 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const newStudent = await registerStudent({
+      const chosenCounsellor = assignedCounsellor.trim() || availableCounsellors[0] || 'Neha Sharma';
+      const chosenAvatar =
+        STUDENT_AVATAR_POOL[students.length % STUDENT_AVATAR_POOL.length] || '/avatars/rahul.png';
+
+      await registerStudent({
         name: name.trim(),
         email: email.trim().toLowerCase(),
         mobile: mobile.trim(),
@@ -88,13 +117,21 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
         intake: intake.trim(),
         budget: budget.trim(),
         leadSource,
+        assignedCounsellor: chosenCounsellor,
+        batchNumber,
         graduationDegree: graduationDegree.trim(),
         graduationScore: graduationScore.trim(),
         overallBand: overallBand.trim(),
-        testType: overallBand.trim() ? 'IELTS' : 'Pending',
+        testType: overallBand.trim() ? 'IELTS Academic' : 'Pending',
         testStatus: overallBand.trim() ? 'Valid' : 'Pending',
-        avatar: '/avatars/rahul.png',
-      });
+        avatar: chosenAvatar,
+      } as any);
+
+      window.dispatchEvent(new CustomEvent('upgrad-data-changed'));
+      await refreshProfiles();
+
+      setSelectedCounsellor(chosenCounsellor);
+      setSelectedStudentId(null);
 
       setName('');
       setEmail('');
@@ -105,7 +142,7 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
       setGraduationScore('');
       setOverallBand('');
       onClose();
-      navigate('students', newStudent.id);
+      navigate('shortlisting');
     } catch (err: any) {
       setError(err?.message || 'Could not save student profile to disk.');
     } finally {
@@ -208,6 +245,43 @@ export const RegisterStudentModal: React.FC<RegisterStudentModalProps> = ({
                 <option value="Instagram">Instagram Meta Lead</option>
                 <option value="Justdial">Justdial</option>
                 <option value="Referral">Student Referral</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                Assigned Counsellor *
+              </label>
+              <select
+                value={assignedCounsellor}
+                onChange={(e) => setAssignedCounsellor(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#087cf5]/20 focus:border-[#087cf5] focus:outline-none bg-white"
+              >
+                {availableCounsellors.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                Intake Batch
+              </label>
+              <select
+                value={batchNumber}
+                onChange={(e) => setBatchNumber(Number(e.target.value) || 1)}
+                className="w-full p-2.5 rounded-xl border border-slate-300 font-medium focus:ring-2 focus:ring-[#087cf5]/20 focus:border-[#087cf5] focus:outline-none bg-white"
+              >
+                {(batchOptions.length > 0
+                  ? batchOptions
+                  : [1, 2, 3].map((n) => ({ batchNumber: n, name: `Batch ${n}` }))
+                ).map((b) => (
+                  <option key={b.batchNumber} value={b.batchNumber}>
+                    {b.name}
+                  </option>
+                ))}
               </select>
             </div>
 

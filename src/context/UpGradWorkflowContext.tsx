@@ -43,6 +43,7 @@ interface UpGradContextType {
   // Navigation
   currentRoute: string;
   routeViewMode: 'list' | 'profile';
+  routeRevision: number;
   setRouteViewMode: (mode: 'list' | 'profile') => void;
   navigate: (route: string, studentId?: string) => void;
 
@@ -110,11 +111,13 @@ const MODE_STORAGE_KEY = 'upgrad_route_mode_v1';
 const VALID_UPGRAD_ROUTES = new Set<string>([
   'dashboard',
   'students',
+  'enrolled-students',
   'shortlisting',
   'university-shortlisting',
   'student-approval',
   'documentation',
   'applications',
+  'applications-progress',
   'offer-letters',
   'final-university',
   'scholarship',
@@ -124,6 +127,7 @@ const VALID_UPGRAD_ROUTES = new Set<string>([
   'pre-departure',
   'tasks',
   'communication',
+  'activity-history',
   'reports',
   'finance',
   'finance-payments',
@@ -207,6 +211,7 @@ export const UpGradWorkflowProvider: React.FC<{ children: React.ReactNode }> = (
   const [initialRouteState] = useState(parseInitialUpgradRoute);
   const [currentRoute, setCurrentRoute] = useState<string>(initialRouteState.route);
   const [routeViewMode, setRouteViewMode] = useState<'list' | 'profile'>(initialRouteState.mode);
+  const [routeRevision, setRouteRevision] = useState<number>(0);
   const [students, setStudents] = useState<Student[]>([]);
   const studentsRef = useRef<Student[]>([]);
   const persistQueueRef = useRef<Record<string, Promise<void>>>({});
@@ -319,6 +324,11 @@ export const UpGradWorkflowProvider: React.FC<{ children: React.ReactNode }> = (
     } else {
       clearPersistedViewStudents();
       setRouteViewMode('list');
+      setRouteRevision((r) => r + 1);
+      try {
+        window.history.replaceState(null, '', `#${route}`);
+        window.dispatchEvent(new CustomEvent('upgrad-route-reset', { detail: { route } }));
+      } catch {}
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1076,6 +1086,7 @@ export const UpGradWorkflowProvider: React.FC<{ children: React.ReactNode }> = (
         logout,
         currentRoute,
         routeViewMode,
+        routeRevision,
         setRouteViewMode,
         navigate,
         students,

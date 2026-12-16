@@ -136,6 +136,68 @@
   }
 }
 
+@keyframes workspace-panel-switch {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes workspace-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes workspace-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes workspace-pulse-ring {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.workspace-panel-switch {
+  animation: workspace-panel-switch 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.workspace-row-in {
+  animation: workspace-row-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.workspace-shimmer {
+  animation: workspace-shimmer 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.workspace-pulse-ring {
+  animation: workspace-pulse-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 .prelogin-aurora {
   animation: prelogin-aurora 18s ease-in-out infinite;
 }
@@ -201,7 +263,11 @@
   .prelogin-marquee,
   .prelogin-fade-up,
   .prelogin-beam,
-  .prelogin-grid-floor-light {
+  .prelogin-grid-floor-light,
+  .workspace-panel-switch,
+  .workspace-row-in,
+  .workspace-shimmer,
+  .workspace-pulse-ring {
     animation: none !important;
   }
 }
