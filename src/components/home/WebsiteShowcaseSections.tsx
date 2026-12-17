@@ -1232,52 +1232,51 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
         </Reveal3D>
       </div>
 
-      {/* ============ 9. WARM DUSKY FOOTER ============ */}
-      <footer className="relative overflow-hidden border-t border-[#e0d4c2] bg-[#efe7da] text-[#5a5147]">
+      {/* ============ 9. COMPACT WARM FOOTER ============ */}
+      <footer className="relative overflow-hidden border-t border-[#e0d4c2] bg-[#f3ece1] text-[#5a5147]">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_120%_at_10%_0%,rgba(255,253,249,0.75)_0%,transparent_55%),radial-gradient(80%_100%_at_100%_100%,rgba(214,196,170,0.35)_0%,transparent_60%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_110%_at_0%_0%,rgba(255,253,249,0.85)_0%,transparent_55%),radial-gradient(70%_90%_at_100%_100%,rgba(214,196,170,0.28)_0%,transparent_60%)]"
         />
-        <div className="relative mx-auto max-w-7xl px-4 py-10 sm:px-8 sm:py-14">
-          <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-10">
+        <div className="relative mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-7">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-12 lg:gap-8">
             {/* Brand */}
             <div className="lg:col-span-5">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <img
                   src="/login/presume-logo-transparent.png"
                   alt="Presume Overseas Education"
-                  className="block h-9 w-auto object-contain object-left sm:h-10"
+                  className="block h-7 w-auto object-contain object-left sm:h-8"
                 />
-                <span className="whitespace-nowrap rounded-full border border-[#cfdce8] bg-[#eef3f8] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#2b4c7e]">
+                <span className="whitespace-nowrap rounded-full border border-[#cfdce8] bg-[#eef3f8] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-[#2b4c7e]">
                   Global Admissions CRM
                 </span>
               </div>
-              <p className="mt-4 max-w-md text-[13px] leading-relaxed text-[#5a5147]">
-                Presume Overseas Education (OPC) Pvt. Ltd. — unified 12-stage international
-                admissions, document compliance, DSU scholarship filing, ministerial pre-enrolment,
-                and visa operations CRM.
+              <p className="mt-2.5 max-w-sm text-[11.5px] leading-relaxed text-[#5a5147]">
+                Unified 12-stage international admissions, document compliance, DSU scholarship
+                filing, ministerial pre-enrolment, and visa operations CRM.
               </p>
-              <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-[#d9cbb8] bg-[#fffdf9]/70 px-3 py-1.5 text-[11px] font-semibold text-[#5a5147]">
-                <span className="relative flex h-2 w-2">
+              <div className="mt-2.5 inline-flex items-center gap-2 text-[10.5px] font-semibold text-[#6d6256]">
+                <span className="relative flex h-1.5 w-1.5">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#2e7d62] opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-[#2e7d62]" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#2e7d62]" />
                 </span>
                 Operations live · Italy · Germany · UK
               </div>
             </div>
 
             {/* Link Columns */}
-            <div className="grid grid-cols-2 gap-x-6 gap-y-9 sm:grid-cols-3 lg:col-span-7">
+            <div className="grid grid-cols-2 gap-x-5 gap-y-5 sm:grid-cols-3 lg:col-span-7">
               <div className="text-left">
-                <h3 className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#221e1a]">
+                <h3 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#221e1a]">
                   CRM Overview
                 </h3>
-                <ul className="mt-4 space-y-2.5 text-[13px] text-[#5a5147]">
+                <ul className="mt-2 space-y-1.5 text-[11.5px] text-[#5a5147]">
                   <li>
                     <button
                       type="button"
                       onClick={() => scrollToSection('about-crm')}
-                      className="inline-flex text-left leading-snug transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="inline-flex text-left leading-snug transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       What is This CRM
                     </button>
@@ -1286,7 +1285,7 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
                     <button
                       type="button"
                       onClick={() => scrollToSection('features')}
-                      className="inline-flex text-left leading-snug transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="inline-flex text-left leading-snug transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       CRM Features
                     </button>
@@ -1295,7 +1294,7 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
                     <button
                       type="button"
                       onClick={() => scrollToSection('benefits')}
-                      className="inline-flex text-left leading-snug transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="inline-flex text-left leading-snug transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       Benefits &amp; Impact
                     </button>
@@ -1304,7 +1303,7 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
                     <button
                       type="button"
                       onClick={() => scrollToSection('pipeline')}
-                      className="inline-flex text-left leading-snug transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="inline-flex text-left leading-snug transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       12-Stage Pipeline
                     </button>
@@ -1313,15 +1312,15 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
               </div>
 
               <div className="text-left">
-                <h3 className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#221e1a]">
+                <h3 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#221e1a]">
                   Corridors &amp; Access
                 </h3>
-                <ul className="mt-4 space-y-2.5 text-[13px] text-[#5a5147]">
+                <ul className="mt-2 space-y-1.5 text-[11.5px] text-[#5a5147]">
                   <li>
                     <button
                       type="button"
                       onClick={() => scrollToSection('destinations')}
-                      className="inline-flex text-left leading-snug transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="inline-flex text-left leading-snug transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       Italy · Germany · UK
                     </button>
@@ -1330,7 +1329,7 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
                     <button
                       type="button"
                       onClick={() => scrollToSection('home-universities')}
-                      className="inline-flex text-left leading-snug transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="inline-flex text-left leading-snug transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       Partner Universities
                     </button>
@@ -1339,7 +1338,7 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
                     <button
                       type="button"
                       onClick={() => scrollToSection('faq')}
-                      className="inline-flex text-left leading-snug transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="inline-flex text-left leading-snug transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       FAQ &amp; Answers
                     </button>
@@ -1348,28 +1347,28 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
               </div>
 
               <div className="col-span-2 text-left sm:col-span-1">
-                <h3 className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#221e1a]">
+                <h3 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#221e1a]">
                   Quick Access
                 </h3>
-                <ul className="mt-4 space-y-2.5 text-[13px] text-[#5a5147]">
+                <ul className="mt-2 space-y-1.5 text-[11.5px] text-[#5a5147]">
                   <li>
                     <button
                       type="button"
                       onClick={onFocusLogin}
-                      className="group inline-flex items-center gap-1.5 font-bold text-[#2b4c7e] transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="group inline-flex items-center gap-1 font-bold text-[#2b4c7e] transition-colors hover:text-[#221e1a] cursor-pointer"
                     >
                       Partner Login
-                      <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                      <ArrowUpRight className="h-3 w-3 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
                     </button>
                   </li>
                   <li>
                     <button
                       type="button"
                       onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                      className="group inline-flex items-center gap-1.5 transition-colors hover:text-[#221e1a] cursor-pointer"
+                      className="group inline-flex items-center gap-1 transition-colors hover:text-[#2b4c7e] cursor-pointer"
                     >
                       Back to top
-                      <ArrowUp className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5" />
+                      <ArrowUp className="h-3 w-3 transition-transform group-hover:-translate-y-0.5" />
                     </button>
                   </li>
                 </ul>
@@ -1377,18 +1376,21 @@ export const WebsiteShowcaseSections: React.FC<WebsiteShowcaseSectionsProps> = (
             </div>
           </div>
 
-          <div className="mt-10 border-t border-[#ddd0be] pt-6 sm:mt-12">
-            <div className="grid grid-cols-1 items-center gap-4 text-[11.5px] text-[#6d6256] sm:grid-cols-3">
-              <span className="text-center sm:text-left">
+          <div className="mt-5 border-t border-[#ddd0be] pt-4 sm:mt-6">
+            <div className="flex flex-col items-center gap-1.5 text-center text-[10.5px] text-[#6d6256] sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:text-left">
+              <span>
                 © {new Date().getFullYear()} Presume Overseas Education (OPC) Pvt. Ltd. All rights
                 reserved.
               </span>
-              <div className="flex justify-center">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 sm:justify-end">
+                <span className="font-semibold text-[#5a5147]">
+                  Empowering Dreams · Building Global Careers
+                </span>
+                <span aria-hidden className="hidden text-[#c8b8a2] sm:inline">
+                  ·
+                </span>
                 <DesignerCredit />
               </div>
-              <span className="text-center font-semibold text-[#5a5147] sm:text-right">
-                Empowering Dreams · Building Global Careers
-              </span>
             </div>
           </div>
         </div>
